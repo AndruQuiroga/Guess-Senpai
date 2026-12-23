@@ -10,8 +10,10 @@ strips `/api` before forwarding browser API requests. Portainer stays private.
 > **Since 2026-12-23 the code's home is Stache Hub and GitHub is a copy.** The
 > GitHub Actions workflow is off, so the build and release-PR steps below no
 > longer run and nothing builds new images until `stache release` is set up for
-> this app. Portainer still polls GitHub's copy of `main`: a change to
-> `infra/stack.yml` on `main` still deploys by itself. Merge on Stache Hub only.
+> this app. Portainer still polls GitHub's copy of `main`, and any commit there
+> can make it redeploy the stack. Merge on Stache Hub only, and nothing into
+> `main` until the switch in stache-infra's
+> `docs/plans/guesssenpai-release-go-live.md` has turned that polling off.
 
 ## Build and release
 
