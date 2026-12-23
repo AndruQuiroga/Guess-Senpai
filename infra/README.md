@@ -7,6 +7,12 @@ production definition is `infra/stack.yml`, fetched from this Git repository.
 Cloudflare Tunnel forwards its hostname to the existing Traefik VIP; Traefik
 strips `/api` before forwarding browser API requests. Portainer stays private.
 
+> **Since 2026-12-23 the code's home is Stache Hub and GitHub is a copy.** The
+> GitHub Actions workflow is off, so the build and release-PR steps below no
+> longer run and nothing builds new images until `stache release` is set up for
+> this app. Portainer still polls GitHub's copy of `main`: a change to
+> `infra/stack.yml` on `main` still deploys by itself. Merge on Stache Hub only.
+
 ## Build and release
 
 GitHub Actions tests the API/frontend, type-checks TypeScript, and publishes
