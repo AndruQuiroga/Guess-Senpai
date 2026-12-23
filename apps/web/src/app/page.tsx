@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { DailyNotReady } from "../components/DailyNotReady";
 import { DailyRolloverNotice } from "../components/DailyRolloverNotice";
 import { GameTile } from "../components/GameTile";
 import { UNLIMITED_ANIDLE_HREF } from "../config/games";
@@ -18,7 +19,9 @@ import { computeDailyScore, formatDailyScore } from "../utils/dailyScore";
 import { getGameStatus } from "../utils/gameAction";
 
 export default function HomePage() {
-  const { daily, error, refresh } = useDailyAvailability();
+  const { daily, published, error, refresh } = useDailyAvailability();
+  if (published === false)
+    return <DailyNotReady onReady={() => void refresh()} />;
   if (!daily)
     return (
       <div className="space-y-4">

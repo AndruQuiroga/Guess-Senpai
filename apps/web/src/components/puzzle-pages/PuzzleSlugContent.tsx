@@ -100,7 +100,8 @@ export function PuzzleSlugContent({ data, slug }: Props) {
     return (
       <div className="panel flex min-h-[40vh] flex-col items-center justify-center gap-4 p-6 text-center">
         <p className="max-w-md text-sm text-muted">
-          Couldn&apos;t load today&apos;s puzzles. Your saved progress is kept.
+          Couldn&apos;t load this day&apos;s puzzles. Your saved progress is
+          kept.
         </p>
         <button
           type="button"

@@ -1,4 +1,5 @@
 import Daily from "../../../components/Daily";
+import { GameNotReady } from "../../../components/GameNotReady";
 import { DailyPuzzleResponse } from "../../../types/puzzles";
 import { cookies } from "next/headers";
 
@@ -19,6 +20,9 @@ async function fetchDailyPuzzles(): Promise<DailyPuzzleResponse | null> {
     const response = await fetch(`${API_BASE}/puzzles/today`, {
       cache: "no-store",
       headers,
+      // A stored set answers at once. While one is still being built, show the
+      // not-ready screen instead of a blank page; the build carries on.
+      signal: AbortSignal.timeout(5_000),
     });
     if (!response.ok) {
       console.error("Failed to fetch puzzles", await response.text());
@@ -33,5 +37,6 @@ async function fetchDailyPuzzles(): Promise<DailyPuzzleResponse | null> {
 
 export default async function DailyPage() {
   const data = await fetchDailyPuzzles();
+  if (!data) return <GameNotReady heading="Today" />;
   return <Daily data={data} />;
 }

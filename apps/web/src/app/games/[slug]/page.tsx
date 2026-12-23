@@ -5,6 +5,7 @@ import { PuzzleSlugContent } from "../../../components/puzzle-pages";
 import type { DailyPuzzleResponse } from "../../../types/puzzles";
 import { findPuzzleSlug } from "./slugs";
 import { findGameConfig } from "../../../config/games";
+import { GameNotReady } from "../../../components/GameNotReady";
 import { GameUnavailable } from "../../../components/GameUnavailable";
 import { PuzzleProgressProvider } from "../../../hooks/usePuzzleProgress";
 
@@ -33,6 +34,9 @@ async function fetchDailyPuzzles(
     const response = await fetch(`${API_BASE}/puzzles/today${query}`, {
       cache: "no-store",
       headers,
+      // A stored set answers at once. While one is still being built, show the
+      // not-ready screen instead of a blank page; the build carries on.
+      signal: AbortSignal.timeout(5_000),
     });
     if (!response.ok) {
       console.error("Failed to fetch puzzles", await response.text());
@@ -71,8 +75,9 @@ export default async function PuzzleGamePage({
   }
 
   const data = await fetchDailyPuzzles(day);
-  const isArchiveDay =
-    Boolean(data?.date) && data!.date < new Date().toISOString().slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10);
+  const isArchiveDay = Boolean(data?.date) && data!.date < today;
+  const isTodayMissing = !data && (!day || day === today);
 
   const pageContent = (
     <div className="space-y-4">
@@ -83,7 +88,11 @@ export default async function PuzzleGamePage({
       )}
 
       {data && !isArchiveDay ? <DailyRolloverNotice date={data.date} /> : null}
-      <PuzzleSlugContent data={data} slug={slugDefinition} />
+      {isTodayMissing ? (
+        <GameNotReady />
+      ) : (
+        <PuzzleSlugContent data={data} slug={slugDefinition} />
+      )}
     </div>
   );
 

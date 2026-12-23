@@ -1,13 +1,20 @@
 "use client";
 
+import { DailyNotReady } from "../../components/DailyNotReady";
 import { GameTile } from "../../components/GameTile";
 import { useNavGames } from "../../components/nav/useNavGames";
-import { useRuntimeGamesDirectory } from "../../hooks/useDailyAvailability";
+import {
+  useDailyAvailability,
+  useRuntimeGamesDirectory,
+} from "../../hooks/useDailyAvailability";
 
 /** Today's playable modes as a simple list, matching the Today tiles. */
 export default function GamesDirectorySection() {
   const games = useRuntimeGamesDirectory();
   const statuses = useNavGames();
+  const { published, refresh } = useDailyAvailability();
+  if (published === false)
+    return <DailyNotReady heading={null} onReady={() => void refresh()} />;
   return (
     <ul
       aria-label="Daily games"

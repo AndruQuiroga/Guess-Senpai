@@ -7,6 +7,14 @@ production definition is `infra/stack.yml`, fetched from this Git repository.
 Cloudflare Tunnel forwards its hostname to the existing Traefik VIP; Traefik
 strips `/api` before forwarding browser API requests. Portainer stays private.
 
+> **Since 2026-12-23 the code's home is Stache Hub and GitHub is a copy.** The
+> GitHub Actions workflow is off, so the build and release-PR steps below no
+> longer run and nothing builds new images until `stache release` is set up for
+> this app. Portainer still polls GitHub's copy of `main`, and any commit there
+> can make it redeploy the stack. Merge on Stache Hub only, and nothing into
+> `main` until the switch in stache-infra's
+> `docs/plans/guesssenpai-release-go-live.md` has turned that polling off.
+
 ## Build and release
 
 GitHub Actions tests the API/frontend, type-checks TypeScript, and publishes
@@ -39,7 +47,19 @@ the stack when that file changes. GitHub never connects to Portainer.
    recent backup first when the PR warns about them) and merge. Portainer
    deploys it within its polling interval.
 4. Roll back by reverting the release merge, only when the older image is
-   compatible with the migrated schema.
+   compatible with the migrated schema (see "Migrations and rollback").
+
+Merging any change to `infra/stack.yml` deploys it at once, still on the image
+tags pinned there. Release new code first; only then merge a stack change that
+needs it.
+
+### Migrations and rollback
+
+An image that finds a database revision it does not know logs a warning and
+starts without migrating, so a rollback can start. Images built before this
+behaviour (`sha-81addaf` and older) exit instead, so they cannot be rolled back
+to once a newer release has added a migration. Keep migrations additive: drop a
+column or table one release after the code stops using it.
 
 Merging a release PR does not rebuild images (`paths-ignore`). A build whose
 commit is no longer the newest code on `main` leaves the PR to the newer build.
@@ -69,7 +89,9 @@ example after a fresh database), run inside the API container:
 It only publishes days that have no set, from current popularity data seeded by
 each date, and never replaces a published day. Days generated in the same UTC
 day share one popularity fetch (four AniList requests on a cold cache). Calls
-can wait for rate limiting within a bounded budget; failed dates retry.
+can wait for rate limiting within a bounded budget; failed dates retry. While
+AnimeThemes is failing the command leaves days missing instead of storing them
+permanently without Guess the Opening; run it again once AnimeThemes is back.
 
 To upgrade legacy sets as well, deploy an API image containing the rules-v3
 backfill first, then run inside that API container:
