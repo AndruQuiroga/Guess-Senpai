@@ -9,6 +9,7 @@ import {
 
 const state = vi.hoisted(() => ({
   daily: null as null | Record<string, string>,
+  published: true as boolean | null,
   error: false,
   opening: false,
   progress: {} as Record<string, unknown>,
@@ -19,6 +20,7 @@ vi.mock("../../hooks/useDailyAvailability", async () => {
   return {
     useDailyAvailability: () => ({
       daily: state.daily,
+      published: state.published,
       error: state.error,
       refresh: vi.fn(),
     }),
@@ -50,6 +52,9 @@ vi.mock("../../hooks/useAccount", () => ({
 vi.mock("../../components/DailyRolloverNotice", () => ({
   DailyRolloverNotice: () => null,
 }));
+vi.mock("../../components/DailyNotReady", () => ({
+  DailyNotReady: () => <p>Not ready</p>,
+}));
 vi.mock("next/image", () => ({
   default: ({ src, alt }: { src: string; alt: string }) => (
     // eslint-disable-next-line @next/next/no-img-element
@@ -66,6 +71,7 @@ const daily = {
 describe("Today page", () => {
   beforeEach(() => {
     state.daily = daily;
+    state.published = true;
     state.error = false;
     state.opening = false;
     state.progress = {};
@@ -156,6 +162,14 @@ describe("Today page", () => {
     expect(
       screen.getByRole("link", { name: /Guess the Opening/ }),
     ).toHaveAttribute("href", "/games/guess-the-opening");
+  });
+
+  it("shows the not-ready screen, and no tiles, when today's set does not exist", () => {
+    state.daily = null;
+    state.published = false;
+    render(<HomePage />);
+    expect(screen.getByText("Not ready")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Daily puzzles" })).toBeNull();
   });
 
   it("keeps the loading and error/retry states", () => {

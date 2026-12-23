@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -118,6 +119,8 @@ CURRENT_RULES_VERSION = "4"
 POPULAR_POOL_PAGES = 20
 POPULAR_POOL_REQUIRED_PAGES = 6
 SHORT_POOL_TTL_SECONDS = 900
+# Longest a player-facing build may spend looking for opening clips.
+OPENING_BUDGET_SECONDS = 30.0
 
 # Share of the popularity ranking in each difficulty tier: Easy is the top
 # fifth, Medium the next 30%, Hard the remaining half. Fixed shares (not
@@ -1409,6 +1412,7 @@ async def _assemble_daily_puzzle(
     seed_salt: str = "",
     avoid_media_ids: AbstractSet[int] = frozenset(),
     avoid_character_ids: AbstractSet[int] = frozenset(),
+    require_openings: bool = False,
 ) -> DailyPuzzleResponse:
     popular_pool = await _load_popular_pool(day, cache, settings)
     user_lists: Optional[MediaListCollection] = None
@@ -1583,41 +1587,56 @@ async def _assemble_daily_puzzle(
         candidate_pool = [media for media in pool if (media.status or "").upper() != "RELEASING"]
         if candidate_pool:
             required_rounds = len(ROUND_DIFFICULTIES)
-            opening_tiers = poster_tiers
-            tried_ids: set[int] = set()
             selected_for_opening: set[int] = set()
-            for order, difficulty in enumerate(ROUND_DIFFICULTIES, start=1):
-                for attempt in range(12):
-                    if not _tier_candidates(
-                        candidate_pool, opening_tiers, difficulty,
-                        selected_ids | selected_for_opening | tried_ids,
-                    ):
-                        break
-                    candidate = _choose_tiered(
-                        base_seed,
-                        "guess_the_opening",
-                        candidate_pool,
-                        opening_tiers,
-                        difficulty,
-                        selected_ids | selected_for_opening | tried_ids,
-                        attempt=attempt,
-                        avoid_ids=avoid,
-                    )
-                    tried_ids.update(family_ids(candidate.id))
-                    opening_media = await _load_media_details(candidate.id, cache, settings)
-                    opening_round = await _build_guess_opening_round(
-                        opening_media,
-                        cache,
-                        order=order,
-                        total_rounds=required_rounds,
-                        difficulty=difficulty,
-                    )
-                    if opening_round:
-                        opening_round.meta.seriesTitles = anime_seasons.series_titles(opening_media, popular_pool, families)
-                        opening_round.meta.seasonOptions = anime_seasons.season_options(opening_media, popular_pool, families)
-                        opening_rounds.append(opening_round)
-                        selected_for_opening.update(family_ids(opening_round.mediaId))
-                        break
+
+            async def find_opening_rounds() -> List[GuessOpeningRound]:
+                found: List[GuessOpeningRound] = []
+                opening_tiers = poster_tiers
+                tried_ids: set[int] = set()
+                for order, difficulty in enumerate(ROUND_DIFFICULTIES, start=1):
+                    for attempt in range(12):
+                        if not _tier_candidates(
+                            candidate_pool, opening_tiers, difficulty,
+                            selected_ids | selected_for_opening | tried_ids,
+                        ):
+                            break
+                        candidate = _choose_tiered(
+                            base_seed,
+                            "guess_the_opening",
+                            candidate_pool,
+                            opening_tiers,
+                            difficulty,
+                            selected_ids | selected_for_opening | tried_ids,
+                            attempt=attempt,
+                            avoid_ids=avoid,
+                        )
+                        tried_ids.update(family_ids(candidate.id))
+                        opening_media = await _load_media_details(candidate.id, cache, settings)
+                        opening_round = await _build_guess_opening_round(
+                            opening_media,
+                            cache,
+                            order=order,
+                            total_rounds=required_rounds,
+                            difficulty=difficulty,
+                        )
+                        if opening_round:
+                            opening_round.meta.seriesTitles = anime_seasons.series_titles(opening_media, popular_pool, families)
+                            opening_round.meta.seasonOptions = anime_seasons.season_options(opening_media, popular_pool, families)
+                            found.append(opening_round)
+                            selected_for_opening.update(family_ids(opening_round.mediaId))
+                            break
+                return found
+
+            if require_openings:
+                opening_rounds = await find_opening_rounds()
+            else:
+                # An optional mode must never cost players the whole day: stop
+                # at the first failure, or once the time budget is spent.
+                try:
+                    async with asyncio.timeout(OPENING_BUDGET_SECONDS):
+                        opening_rounds = await find_opening_rounds()
+                except Exception:
+                    logger.warning("Building %s without Guess the Opening", day, exc_info=True)
             if len(opening_rounds) == required_rounds:
                 selected_ids.update(selected_for_opening)
                 for round_payload in opening_rounds:
@@ -1692,6 +1711,39 @@ async def _assemble_daily_puzzle(
     )
 
 
+class DailyPuzzleUnavailable(RuntimeError):
+    """Today's set could not be built right now; trying again later may work."""
+
+    def __init__(self, retry_after: int) -> None:
+        super().__init__("Today's puzzles aren't ready yet. Try again soon.")
+        self.retry_after = retry_after
+
+
+def _retry_after_seconds(error: Exception) -> int:
+    wait = error.retry_after if isinstance(error, anilist.AniListRateLimited) else 60.0
+    return math.ceil(min(300.0, max(30.0, wait)))
+
+
+_builds: dict[Tuple[date, bool], "asyncio.Task[DailyPuzzleResponse]"] = {}
+
+
+async def _publish_once(day: date, *, include_guess_opening: bool) -> DailyPuzzleResponse:
+    """Publish `day`, letting simultaneous visitors share one build."""
+    key = (day, include_guess_opening)
+    task = _builds.get(key)
+    if task is None or task.done() or task.get_loop() is not asyncio.get_running_loop():
+        task = asyncio.create_task(publish_daily_puzzle(day, include_guess_opening=include_guess_opening))
+        _builds[key] = task
+
+        def _forget(done: "asyncio.Task[DailyPuzzleResponse]") -> None:
+            if _builds.get(key) is done:
+                del _builds[key]
+
+        task.add_done_callback(_forget)
+    # One visitor leaving must not cancel the build the others wait for.
+    return await asyncio.shield(task)
+
+
 async def get_daily_puzzle(
     day: date,
     *,
@@ -1709,7 +1761,11 @@ async def get_daily_puzzle(
             return _daily_response(published)
     if day < datetime.now(timezone.utc).date():
         raise LookupError(f"No published daily puzzle exists for {day.isoformat()}")
-    return await publish_daily_puzzle(day, include_guess_opening=include_guess_opening)
+    try:
+        return await _publish_once(day, include_guess_opening=include_guess_opening)
+    except Exception as exc:
+        logger.exception("Could not publish the daily set for %s", day)
+        raise DailyPuzzleUnavailable(_retry_after_seconds(exc)) from exc
 
 
 async def publish_daily_puzzle(
@@ -1718,6 +1774,7 @@ async def publish_daily_puzzle(
     include_guess_opening: bool = False,
     replace_legacy: bool = False,
     reseed: Optional[str] = None,
+    require_openings: bool = False,
 ) -> DailyPuzzleResponse:
     """Generate and store the set for `day` unless one is already published.
 
@@ -1727,6 +1784,10 @@ async def publish_daily_puzzle(
     is regenerated in the current format (an explicit, operator-run upgrade).
     With `reseed`, the day is regenerated whatever its version, seeded by the
     date plus that salt so it draws different anime.
+
+    When opening clips cannot be looked up, the set is stored without that mode
+    unless `require_openings` is set. A stored set is permanent, so operator
+    runs set it and retry later instead of losing the mode for good.
     """
     if day > datetime.now(timezone.utc).date():
         raise ValueError("Daily puzzles cannot be published for a future UTC date")
@@ -1749,6 +1810,7 @@ async def publish_daily_puzzle(
         seed_salt=reseed or "",
         avoid_media_ids=recent_media_ids,
         avoid_character_ids=recent_character_ids,
+        require_openings=require_openings,
     )
     modes = ["anidle", "poster_zoomed", "redacted_synopsis", "character_silhouette"]
     if generated.games.poster_modified is not None:

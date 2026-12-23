@@ -92,31 +92,35 @@ function DesktopSidebar({
           Today
         </NavLink>
 
-        <p
-          id="sidebar-games-heading"
-          className="mt-3 px-3 pb-1 text-sm font-semibold text-muted"
-        >
-          Daily games
-        </p>
-        <ul aria-labelledby="sidebar-games-heading" className="space-y-1">
-          {games.map((game) => (
-            <li key={game.slug}>
-              <NavLink
-                href={game.href}
-                isActive={(pathname) => isGameActive(pathname, game.href)}
-                className="w-full !items-center py-2"
-              >
-                <NavIcon name={game.slug} />
-                <span className="flex min-w-0 flex-col leading-tight">
-                  <span className="truncate">{game.title}</span>
-                  {game.status ? (
-                    <StatusMark status={game.status} className="mt-0.5" />
-                  ) : null}
-                </span>
-              </NavLink>
-            </li>
-          ))}
-        </ul>
+        {games.length > 0 ? (
+          <>
+            <p
+              id="sidebar-games-heading"
+              className="mt-3 px-3 pb-1 text-sm font-semibold text-muted"
+            >
+              Daily games
+            </p>
+            <ul aria-labelledby="sidebar-games-heading" className="space-y-1">
+              {games.map((game) => (
+                <li key={game.slug}>
+                  <NavLink
+                    href={game.href}
+                    isActive={(pathname) => isGameActive(pathname, game.href)}
+                    className="w-full !items-center py-2"
+                  >
+                    <NavIcon name={game.slug} />
+                    <span className="flex min-w-0 flex-col leading-tight">
+                      <span className="truncate">{game.title}</span>
+                      {game.status ? (
+                        <StatusMark status={game.status} className="mt-0.5" />
+                      ) : null}
+                    </span>
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
 
         <div className="mt-3 space-y-1 border-t border-line-subtle pt-3">
           <p

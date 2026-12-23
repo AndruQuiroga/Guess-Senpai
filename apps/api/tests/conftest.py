@@ -64,6 +64,6 @@ def isolate_anilist(monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(anilist, "_send", offline_send)
         async def offline_themes(*args, **kwargs):
             raise animethemes.AnimeThemesError("AnimeThemes network access is disabled in tests")
-        monkeypatch.setattr(animethemes, "_request", offline_themes)
+        monkeypatch.setattr(animethemes, "_send", offline_themes)
     yield
     anilist.reset_rate_state()

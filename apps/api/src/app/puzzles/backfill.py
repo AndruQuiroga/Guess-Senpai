@@ -10,6 +10,9 @@ included) are regenerated in the current round format; progress recorded
 against the old set is left behind with it. Past days are generated from
 today's popularity data (the historical ranking is not kept), seeded by their
 own date, so each day still differs.
+
+A stored set is permanent, so while AnimeThemes is failing a day is retried and
+then left missing rather than stored without Guess the Opening.
 """
 
 from __future__ import annotations
@@ -86,6 +89,7 @@ async def backfill(
                         day,
                         include_guess_opening=settings.animethemes_enabled,
                         replace_legacy=republish_legacy,
+                        require_openings=True,
                     )
             except Exception:
                 logger.warning("Publishing %s failed (attempt %d)", day, attempt + 1, exc_info=True)
@@ -104,7 +108,7 @@ async def reseed(day: date, salt: str) -> None:
     """Regenerate one published day with a salted seed, so it draws new anime."""
     with anilist.rate_limit_patience(120.0):
         await engine.publish_daily_puzzle(
-            day, include_guess_opening=settings.animethemes_enabled, reseed=salt
+            day, include_guess_opening=settings.animethemes_enabled, reseed=salt, require_openings=True
         )
 
 

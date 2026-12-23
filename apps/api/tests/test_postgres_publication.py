@@ -39,7 +39,8 @@ def test_fresh_postgres_migrations_and_concurrent_publication(monkeypatch, local
                 names = await connection.run_sync(lambda conn: inspect(conn).get_table_names())
                 assert set(Base.metadata.tables) <= set(names)
             day = datetime.now(timezone.utc).date()
-            # Synchronize candidate generation so all requests race on insertion.
+            # Synchronize candidate generation so all builds race on insertion, as
+            # separate processes can (one process shares a single build).
             assemble = engine._assemble_daily_puzzle
             barrier = asyncio.Barrier(3)
 
@@ -49,7 +50,7 @@ def test_fresh_postgres_migrations_and_concurrent_publication(monkeypatch, local
                 return candidate
 
             monkeypatch.setattr(engine, "_assemble_daily_puzzle", racing)
-            responses = await asyncio.gather(*(engine.get_daily_puzzle(day) for _ in range(3)))
+            responses = await asyncio.gather(*(engine.publish_daily_puzzle(day) for _ in range(3)))
             assert all(item.model_dump() == responses[0].model_dump() for item in responses)
             async with factory() as session:
                 assert len((await session.scalars(select(DailyPuzzleSet))).all()) == 1

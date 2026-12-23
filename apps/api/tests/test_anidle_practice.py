@@ -328,6 +328,9 @@ async def test_reset_at_has_explicit_utc_offset_everywhere(local_generation):  #
 async def test_unpublished_availability_reset_at_is_utc():
     availability = await puzzles_router.get_daily_availability()
     assert availability.published is False
+    assert availability.available_modes == []
+    assert availability.round_max_points == {}
+    assert availability.rules_version == puzzles_router.puzzle_engine.CURRENT_RULES_VERSION
     assert availability.model_dump(mode="json")["reset_at"].endswith("Z")
 
 

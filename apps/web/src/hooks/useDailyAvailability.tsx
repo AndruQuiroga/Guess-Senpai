@@ -18,6 +18,9 @@ import {
 } from "../config/games";
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:8000";
 
+/** How often to look again while today's set does not exist. */
+const UNPUBLISHED_RECHECK_MS = 60_000;
+
 declare global {
   interface Window {
     plausible?: (eventName: string, options?: Record<string, unknown>) => void;
@@ -36,6 +39,9 @@ function logDailyAvailabilityError() {
 interface DailyAvailabilityState {
   guessTheOpeningEnabled: boolean;
   status: "pending" | "ready" | "error";
+  /** False once the server says today's set does not exist; null until known. */
+  published: boolean | null;
+  /** Today's identity and modes; null until known or while unpublished. */
   daily: {
     date: string;
     puzzle_id: string;
@@ -63,6 +69,7 @@ export function DailyAvailabilityProvider({
   const [state, setState] = useState<DailyAvailabilityState>({
     guessTheOpeningEnabled: false,
     status: "pending",
+    published: null,
     daily: null,
   });
   const mountedRef = useRef(true);
@@ -103,6 +110,16 @@ export function DailyAvailabilityProvider({
         return;
       }
 
+      if ((payload as { published?: unknown }).published === false) {
+        setState({
+          guessTheOpeningEnabled: false,
+          status: "ready",
+          published: false,
+          daily: null,
+        });
+        return;
+      }
+
       const daily = payload as NonNullable<DailyAvailabilityState["daily"]>;
       if (
         typeof daily.date !== "string" ||
@@ -121,6 +138,7 @@ export function DailyAvailabilityProvider({
             .guess_the_opening_enabled,
         ),
         status: "ready",
+        published: true,
         daily,
       });
     } catch (error) {
@@ -139,6 +157,21 @@ export function DailyAvailabilityProvider({
   useEffect(() => {
     void fetchAvailability();
   }, [fetchAvailability]);
+
+  // Another page or visitor may publish the set, so keep looking until it exists.
+  const unpublished = state.published === false;
+  useEffect(() => {
+    if (!unpublished) return;
+    const recheck = () => {
+      if (!document.hidden) void fetchAvailability();
+    };
+    const timer = window.setInterval(recheck, UNPUBLISHED_RECHECK_MS);
+    document.addEventListener("visibilitychange", recheck);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", recheck);
+    };
+  }, [unpublished, fetchAvailability]);
 
   const value = useMemo<DailyAvailabilityContextValue>(
     () => ({
@@ -171,18 +204,21 @@ export function useDailyAvailability(): DailyAvailabilityContextValue {
  * User-facing game list: only modes that are playable right now. Unreleased
  * modes never appear, and the optional opening mode appears only when today's
  * availability enables it (hidden while availability is pending or failed).
+ * Empty when today's set does not exist, because nothing is playable.
  */
 export function useRuntimeGamesDirectory(): GameDirectoryEntry[] {
-  const { guessTheOpeningEnabled, daily } = useDailyAvailability();
+  const { guessTheOpeningEnabled, published, daily } = useDailyAvailability();
   return useMemo(
     () =>
-      getPlayableGames(
-        buildRuntimeGamesDirectory({
-          guessTheOpeningEnabled,
-          posterModifiedEnabled:
-            daily?.available_modes.includes("poster_modified") ?? false,
-        }),
-      ),
-    [guessTheOpeningEnabled, daily],
+      published === false
+        ? []
+        : getPlayableGames(
+            buildRuntimeGamesDirectory({
+              guessTheOpeningEnabled,
+              posterModifiedEnabled:
+                daily?.available_modes.includes("poster_modified") ?? false,
+            }),
+          ),
+    [guessTheOpeningEnabled, published, daily],
   );
 }

@@ -406,6 +406,28 @@ the browser. Daily sets stay shared; the engine's other user-context branches
 remain unused. Signed-in list play has not been checked against live AniList
 OAuth.
 
+### Daily publication during upstream outages (2026-12-23)
+
+Guess the Opening is optional when a visitor's request builds today's set: the
+first AnimeThemes failure, or 30 seconds (`OPENING_BUDGET_SECONDS`), ends the
+search and the day is stored without that mode. A stored set never gains the
+mode later. Operator runs (`backfill`, `--reseed`) pass `require_openings` and
+fail instead. Failures are not cached as "no opening".
+
+The popularity ranking is fetched one page at a time (about 12 seconds cold):
+on 2026-12-23 AniList answered twenty simultaneous page requests with 429 while
+twenty sequential ones stayed inside its limit of 30 a minute.
+
+Any other failure makes `GET /puzzles/today` answer 503 with `Retry-After`
+(`DailyPuzzleUnavailable`). Simultaneous requests share one build per process.
+`GET /puzzles/availability` reports no modes while `published` is false; the web
+app then hides the daily games and shows `DailyNotReady`, which asks for today's
+set (that request is what builds it) and keeps retrying. There is still no
+scheduled publisher: the first visitor of the day triggers generation.
+
+The API image starts against a database revision it does not know, for rollback
+(`core/production.py`, `infra/README.md`).
+
 ## Navigation for future work
 
 - API entry/config/startup: `apps/api/src/app/main.py`, `core/config.py`, `core/database.py`.

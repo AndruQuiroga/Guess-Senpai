@@ -10,7 +10,11 @@ BASE_URL = "https://api.animethemes.moe"
 
 
 class AnimeThemesError(RuntimeError):
-    """Raised when the AnimeThemes API returns an error."""
+    """Raised when AnimeThemes is unreachable or its answer is unusable."""
+
+
+class AnimeThemesNotFound(AnimeThemesError):
+    """The requested resource does not exist; the API itself is working."""
 
 
 @dataclass
@@ -29,22 +33,38 @@ def _normalize(text: str) -> str:
     return ascii_text.lower()
 
 
+async def _send(path: str, params: Optional[Dict[str, Any]]) -> httpx.Response:
+    async with httpx.AsyncClient(base_url=BASE_URL, timeout=20.0) as client:
+        return await client.get(path, params=params)
+
+
 async def _request(
     path: str,
     *,
     params: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    async with httpx.AsyncClient(base_url=BASE_URL, timeout=20.0) as client:
-        response = await client.get(path, params=params)
+    """GET a JSON object, reporting every upstream failure as `AnimeThemesError`."""
+    try:
+        response = await _send(path, params)
+        if response.status_code == 404:
+            raise AnimeThemesNotFound(f"AnimeThemes has no {path}")
         response.raise_for_status()
-        return response.json()
+        payload = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise AnimeThemesError(f"AnimeThemes request failed: {exc!r}") from exc
+    if not isinstance(payload, dict):
+        raise AnimeThemesError("AnimeThemes returned an unexpected response")
+    return payload
 
 
 async def search_anime(title: str) -> List[Dict[str, Any]]:
     payload = await _request("/search/", params={"q": title})
     if isinstance(payload.get("search"), dict):
         return [{"id": item.get("id"), "attributes": item} for item in payload["search"].get("anime", [])]
-    return [item for item in payload.get("data", []) if item.get("type") == "anime"]
+    if isinstance(payload.get("data"), list):
+        return [item for item in payload["data"] if item.get("type") == "anime"]
+    # Never read an unrecognised answer as "no results": that would be cached.
+    raise AnimeThemesError("AnimeThemes returned an unexpected search response")
 
 
 async def fetch_anime(slug: str) -> Dict[str, Any]:
@@ -203,7 +223,10 @@ async def find_opening_clip(titles: Sequence[str], *, anilist_id: Optional[int] 
             if not slug or str(slug) in visited_slugs:
                 continue
             visited_slugs.add(str(slug))
-            anime_payload = await fetch_anime(slug)
+            try:
+                anime_payload = await fetch_anime(slug)
+            except AnimeThemesNotFound:
+                continue
             # A title search can return season one for a season-two query.
             # Never award a season bonus against a different season's clip.
             if anilist_id is not None and not _matches_anilist(anime_payload, anilist_id):

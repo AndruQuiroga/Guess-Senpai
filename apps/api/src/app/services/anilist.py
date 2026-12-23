@@ -660,7 +660,8 @@ async def fetch_popular_pool(
 
     AniList caps `perPage` at 50 (a request for 100 silently returns 50 with
     50-item page offsets), so larger values are clamped to the same result.
-    After the first page the rest are requested together. Pages past
+    Pages are requested one at a time: AniList answers a burst of twenty with
+    429 even when the per-minute budget would cover them. Pages past
     `required_pages` (default: all) may fail, e.g. on the rate limit; the
     ranking then ends at the first missing page.
     """
@@ -671,14 +672,12 @@ async def fetch_popular_pool(
         total = first["pageInfo"].get("total") or pages * per_page
         last_page = min(pages, max(1, -(-int(total) // per_page)))
         required = last_page if required_pages is None else max(1, min(required_pages, last_page))
-        results = await asyncio.gather(
-            *(fetch_popular_page(page, per_page) for page in range(2, last_page + 1)),
-            return_exceptions=True,
-        )
-        for page, result in enumerate(results, start=2):
-            if isinstance(result, BaseException):
+        for page in range(2, last_page + 1):
+            try:
+                result = await fetch_popular_page(page, per_page)
+            except Exception:
                 if page <= required:
-                    raise result
+                    raise
                 break
             payloads.append(result)
             if not result["pageInfo"]["hasNextPage"]:

@@ -200,6 +200,10 @@ async def get_today_puzzles(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except puzzle_engine.DailyPuzzleUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail=str(exc), headers={"Retry-After": str(exc.retry_after)}
+        ) from exc
     return puzzles
 
 
@@ -221,7 +225,8 @@ async def get_daily_availability() -> DailyAvailabilityResponse:
     factory = get_session_factory()
     async with factory() as session:
         published = await session.get(DailyPuzzleSet, day)
-    modes = list(published.available_modes) if published else ["anidle", "poster_zoomed", "redacted_synopsis", "character_silhouette"]
+    # Nothing is playable until the day's set exists, so never invent modes.
+    modes = list(published.available_modes) if published else []
     return DailyAvailabilityResponse(
         round_max_points=puzzle_engine.daily_round_max_points(published.content if published else {}, modes),
         date=day,
@@ -230,7 +235,7 @@ async def get_daily_availability() -> DailyAvailabilityResponse:
         available_modes=modes,
         guess_the_opening_enabled="guess_the_opening" in modes,
         puzzle_id=puzzle_engine.daily_puzzle_id(day, published.content if published else None),
-        rules_version=published.rules_version if published else "1",
+        rules_version=published.rules_version if published else puzzle_engine.CURRENT_RULES_VERSION,
     )
 
 
