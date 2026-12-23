@@ -1,5 +1,7 @@
 name: Validate and publish deployment images
 on:
+  # Pull requests run the tests only; images and release PRs come from main.
+  pull_request:
   push:
     branches: [main, codex/deploy-portainer]
     # Merging a release PR only re-pins infra/stack.yml; its images already exist.
@@ -10,6 +12,26 @@ permissions:
 jobs:
   api-tests:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        # Same major version and image family as infra/stack.yml.
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: publication
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d publication"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    env:
+      # Each Postgres test needs its own empty database.
+      TEST_POSTGRES_URL: postgresql+asyncpg://test:test@localhost:5432/publication
+      TEST_ADOPTION_POSTGRES_URL: postgresql+asyncpg://test:test@localhost:5432/adoption
+      TEST_ADOPTION_REFERENCE_URL: postgresql+asyncpg://test:test@localhost:5432/adoption_reference
+      TEST_ROLLBACK_POSTGRES_URL: postgresql+asyncpg://test:test@localhost:5432/rollback
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,6 +41,11 @@ jobs:
           cache-dependency-path: apps/api/requirements.txt
       - run: pip install -r requirements.txt pytest pytest-asyncio
         working-directory: apps/api
+      - name: Create empty test databases
+        run: |
+          for name in adoption adoption_reference rollback; do
+            docker exec "${{ job.services.postgres.id }}" createdb -U test "$name"
+          done
       - run: python -m pytest tests -q
         working-directory: apps/api
   web-tests:
@@ -37,6 +64,7 @@ jobs:
       - run: pnpm -C apps/web exec tsc --noEmit --incremental false
   images:
     needs: [api-tests, web-tests]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read

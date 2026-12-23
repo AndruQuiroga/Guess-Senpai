@@ -426,7 +426,8 @@ set (that request is what builds it) and keeps retrying. There is still no
 scheduled publisher: the first visitor of the day triggers generation.
 
 The API image starts against a database revision it does not know, for rollback
-(`core/production.py`, `infra/README.md`).
+(`core/production.py`, `infra/README.md`). Pull requests run both test suites,
+including the Postgres tests.
 
 ## Navigation for future work
 
