@@ -8,8 +8,8 @@ import { AttemptMeter } from "../anidle/AttemptMeter";
 import { StakeBadge, StakeProvider } from "../rounds/RoundUI";
 import { GameShell } from "../GameShell";
 import type { GameProgress } from "../../types/progress";
-import { isProgressExhausted } from "../../utils/gameAction";
-import { describeAnidleRules } from "../anidle/hints";
+import { isGameFinished } from "../../utils/gameAction";
+import { describeAnidleRules, getAnidleRules } from "../anidle/hints";
 import { useAccount } from "../../hooks/useAccount";
 import {
   EMPTY_TALLY,
@@ -34,6 +34,7 @@ const PRACTICE_INTRO =
 const PRACTICE_RULES = [
   "Pick from popular anime, or sign in with AniList to draw from anime on your own list (watching, completed, paused or dropped).",
   "Invalid titles, repeated anime and failed requests cost no guess.",
+  "Giving up counts as a loss in your practice tally. Skipping isn't counted.",
   "Nothing here counts toward your streak, your daily score or your account. Your practice tally stays in this browser.",
 ];
 
@@ -50,14 +51,7 @@ const chipClass = (selected: boolean) =>
   }`;
 
 function isFinished(progress: GameProgress | undefined, limit: number) {
-  return (
-    Boolean(progress?.completed) ||
-    isProgressExhausted({
-      completed: progress?.completed,
-      anidleHistory: progress?.anidleHistory,
-      attemptLimit: limit,
-    })
-  );
+  return isGameFinished({ ...progress, attemptLimit: limit });
 }
 
 type LoadState = "loading" | "ready" | "error";
@@ -167,8 +161,7 @@ export function UnlimitedAnidlePage() {
     setLive(progress);
   }, []);
 
-  const rules =
-    session?.puzzle.rules?.version === "2" ? session.puzzle.rules : null;
+  const rules = getAnidleRules(session?.puzzle);
   const used = live?.anidleHistory?.length ?? 0;
   const finished = rules ? isFinished(live, rules.max_attempts) : false;
   const average = formatAverage(tally);

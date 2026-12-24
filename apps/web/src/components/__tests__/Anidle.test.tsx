@@ -379,6 +379,104 @@ describe("Anidle hydration", () => {
     ).toBeInTheDocument();
   });
 
+  it("treats rules version 3 like version 2, with its own clue thresholds", () => {
+    render(
+      <Anidle
+        mediaId={88}
+        payload={{
+          ...finitePayload,
+          rules: {
+            version: "3",
+            max_attempts: 20,
+            hint_after_incorrect: [3, 6, 9],
+          },
+        }}
+        initialProgress={stored(3)}
+        onProgressChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /buy genres/i })).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: /buy release year/i }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText(/Synopsis excerpt: after 6 more misses/),
+    ).toBeInTheDocument();
+  });
+
+  it("offers giving up only after a guess, and only after confirming", () => {
+    const progress = vi.fn();
+    const first = render(
+      <Anidle
+        mediaId={88}
+        payload={finitePayload}
+        onProgressChange={progress}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "I give up" })).toBeNull();
+    first.unmount();
+
+    render(
+      <Anidle
+        mediaId={88}
+        payload={finitePayload}
+        initialProgress={stored(1)}
+        onProgressChange={progress}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "I give up" }));
+    expect(screen.queryByText("Correct Title")).toBeNull();
+    const keep = screen.getByRole("button", { name: "Keep guessing" });
+    expect(keep).toHaveFocus();
+    fireEvent.click(keep);
+    expect(screen.getByRole("button", { name: "I give up" })).toHaveFocus();
+    expect(screen.getByRole("combobox")).toBeInTheDocument();
+    expect(progress.mock.calls.at(-1)![0]).not.toHaveProperty("gaveUp");
+  });
+
+  it("records a give-up, reveals the answer and survives reload, re-evaluation and stale progress", async () => {
+    const progress = vi.fn();
+    // Old evaluations make the reload rebuild the history.
+    const before = stored(2);
+    before.anidleHistory = before.anidleHistory!.map((entry) => ({
+      ...entry,
+      evaluationVersion: 1,
+    }));
+    const props = {
+      mediaId: 88,
+      payload: finitePayload,
+      onProgressChange: progress,
+    };
+    const view = render(<Anidle {...props} initialProgress={stored(2)} />);
+    fireEvent.click(screen.getByRole("button", { name: "I give up" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Give up and show the answer" }),
+    );
+    expect(
+      screen.getByText("Gave up after 2 guesses · Answer revealed"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Correct Title")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    const saved = progress.mock.calls.at(-1)![0];
+    expect(saved).toMatchObject({ completed: false, gaveUp: true });
+
+    // An echo of older progress can't reopen the puzzle.
+    view.rerender(<Anidle {...props} initialProgress={stored(2)} />);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    view.unmount();
+
+    render(<Anidle {...props} initialProgress={{ ...before, gaveUp: true }} />);
+    await waitFor(() =>
+      expect(
+        progress.mock.calls.at(-1)![0].anidleHistory[0].evaluationVersion,
+      ).toBe(CURRENT_ANIDLE_EVALUATION_VERSION),
+    );
+    expect(progress.mock.calls.at(-1)![0].gaveUp).toBe(true);
+    expect(
+      screen.getByText("Gave up after 2 guesses · Answer revealed"),
+    ).toBeInTheDocument();
+  });
+
   it("allows a solve on the final attempt", async () => {
     render(
       <Anidle

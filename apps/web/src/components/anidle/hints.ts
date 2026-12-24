@@ -7,11 +7,25 @@ export type AggregatedHint =
   | { type: "tags"; label: string; values: string[] }
   | { type: "synopsis"; label: string; ratio: number; text: string };
 
+/** Finite-guess rules; "3" only changes the values in the payload. */
+const FINITE_RULES_VERSIONS: readonly string[] = ["2", "3"];
+
+/** The puzzle's finite-guess rules, or null for legacy unlimited play. */
+export function getAnidleRules(
+  payload?: Pick<AnidleGame, "rules"> | null,
+): AnidleRules | null {
+  const rules = payload?.rules;
+  return rules && FINITE_RULES_VERSIONS.includes(rules.version) ? rules : null;
+}
+
+/** Any win scores at least this, however late or however many clues. */
+export const MIN_WIN_POINTS = 300;
+
 export const LEGACY_TOTAL_ROUNDS = 3;
 export type AnidleClueId = "genres" | "year" | "synopsis";
 
 /**
- * Rules-v2 Anidle clues: three types, each with its own price and its own
+ * Anidle clues (rules v2 and v3): three types, each with its own price and its own
  * unlock point (the matching entry of `rules.hint_after_incorrect`). Players
  * buy any unlocked clue they want; nothing is shown otherwise.
  */
@@ -75,7 +89,8 @@ function synopsisExcerpt(payload: AnidleGame) {
 
 /**
  * What solving on the next guess would score: the game's points shrink by one
- * guess's share per accepted guess, minus what bought clues cost.
+ * guess's share per accepted guess, minus what bought clues cost, but never
+ * below MIN_WIN_POINTS while a guess is left. The daily score uses this too.
  */
 export function anidleStake(
   maxPoints: number,
@@ -84,28 +99,30 @@ export function anidleStake(
   clueCost: number,
 ): number {
   const limit = Math.max(1, attemptLimit);
-  const base = (maxPoints * Math.max(0, limit - used)) / limit;
-  return Math.max(0, Math.round(base - clueCost));
+  if (used >= limit) return 0;
+  const base = (maxPoints * (limit - used)) / limit;
+  return Math.max(MIN_WIN_POINTS, Math.round(base - clueCost));
 }
 const MIN_INCORRECT_GUESSES_FOR_HINT = 10;
 const INCORRECT_GUESS_INTERVAL = 2;
 
-/** Player-facing summary of the rules-v2 guess budget and clues. */
+/** Player-facing summary of the guess budget and clues. */
 export function describeAnidleRules(rules: AnidleRules): string[] {
   const clues = ANIDLE_CLUES.map(
     (clue, index) =>
       `${clue.label.toLowerCase()} (−${clue.cost}, after ${anidleClueUnlockAt(rules, index)} misses)`,
   ).join(", ");
   return [
-    `Find one exact anime title in ${rules.max_attempts} accepted guesses. Solving sooner scores more.`,
+    `Find one exact anime title in ${rules.max_attempts} accepted guesses. Solving sooner scores more, and any win scores at least ${MIN_WIN_POINTS}.`,
     rules.hint_after_incorrect.length
       ? `Optional clues, each bought separately: ${clues}.`
       : "This puzzle has no clues.",
+    "Stuck? After your first guess you can give up to see the answer. That scores 0.",
   ];
 }
 
 /**
- * Hints shown to the player. Rules v2 shows exactly the clues bought;
+ * Hints shown to the player. Rules v2 and v3 show exactly the clues bought;
  * legacy rules unlock by misses.
  */
 export function computeAnidleHints(

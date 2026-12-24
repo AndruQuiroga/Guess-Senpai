@@ -2,6 +2,7 @@
 
 import type { GameProgress } from "../hooks/usePuzzleProgress";
 import type { AnidleGame as AnidlePayload } from "../types/puzzles";
+import { GiveUp } from "./anidle/GiveUp";
 import { GuessGrid } from "./anidle/GuessGrid";
 import { GuessInput } from "./anidle/GuessInput";
 import { HintStrip } from "./anidle/HintStrip";
@@ -98,10 +99,17 @@ export default function Anidle({
           })}
         />
       ) : null}
+      {!game.finished && game.attemptsUsed > 0 ? (
+        <GiveUp
+          key={mediaId}
+          onGiveUp={game.giveUp}
+          disabled={game.submitting}
+        />
+      ) : null}
       <HintStrip hints={game.hints} />
-      {game.finished ? (
+      {game.outcome ? (
         <ResultCard
-          solved={game.completed}
+          outcome={game.outcome}
           answer={payload.answer}
           attempts={game.attemptsUsed}
           maxAttempts={game.maxAttempts}

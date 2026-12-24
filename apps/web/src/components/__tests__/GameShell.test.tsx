@@ -42,7 +42,7 @@ describe("GameShell", () => {
     expect(button).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText(/Submit an anime title/)).toBeVisible();
+    expect(screen.getByText(/Guess an anime to compare/)).toBeVisible();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(button).toHaveAttribute("aria-expanded", "false");
     expect(button).toHaveFocus();

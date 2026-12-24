@@ -21,6 +21,8 @@ import {
 export interface TitleGuessSelection {
   value: string;
   suggestionId?: number;
+  resolved?: boolean;
+  searchUnavailable?: boolean;
 }
 
 export interface TitleGuessFieldHandle {

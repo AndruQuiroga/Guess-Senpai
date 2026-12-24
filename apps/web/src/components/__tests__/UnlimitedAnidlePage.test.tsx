@@ -73,6 +73,21 @@ vi.mock("../Anidle", () => ({
       >
         exhaust
       </button>
+      <button
+        type="button"
+        onClick={() =>
+          onProgressChange({
+            completed: false,
+            gaveUp: true,
+            round: 1,
+            guesses: ["a"],
+            anidleHistory: [{ guess: "a" }],
+            attemptLimit: 8,
+          } as GameProgress)
+        }
+      >
+        give up
+      </button>
       {onNewPuzzle ? (
         <button type="button" onClick={onNewPuzzle}>
           New puzzle
@@ -176,6 +191,20 @@ describe("UnlimitedAnidlePage", () => {
     );
   });
 
+  it("counts giving up as a loss, once", async () => {
+    const user = userEvent.setup();
+    render(<UnlimitedAnidlePage />);
+    await screen.findByText("Board for 11");
+    await user.click(screen.getByRole("button", { name: "give up" }));
+    await user.click(screen.getByRole("button", { name: "give up" }));
+    expect(screen.getByLabelText("Practice tally")).toHaveTextContent(
+      "Played 1 · Solved 0 · Avg —",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Skip this puzzle" }),
+    ).toBeNull();
+  });
+
   it("does not tally a skipped game", async () => {
     const user = userEvent.setup();
     render(<UnlimitedAnidlePage />);
@@ -250,7 +279,9 @@ describe("UnlimitedAnidlePage", () => {
     expect(
       screen.getByRole("radio", { name: "Popular anime" }),
     ).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("radio", { name: "My AniList list" })).toBeDisabled();
+    expect(
+      screen.getByRole("radio", { name: "My AniList list" }),
+    ).toBeDisabled();
     expect(
       screen.getByRole("link", { name: "Sign in with AniList" }),
     ).toHaveAttribute("href", "/login");
@@ -316,6 +347,8 @@ describe("UnlimitedAnidlePage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "no watched anime yet",
     );
-    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Try again" }),
+    ).toBeInTheDocument();
   });
 });

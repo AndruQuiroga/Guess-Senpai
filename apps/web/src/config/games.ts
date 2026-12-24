@@ -76,21 +76,21 @@ export const GAMES_DIRECTORY: GameDirectoryEntry[] = [
   {
     slug: "anidle",
     title: "Anidle",
-    tagline: "Identify the anime using metadata feedback and synopsis hints.",
+    tagline: "Name the exact anime from how close each guess is.",
     accentColor: "from-amber-400 via-orange-500 to-rose-500",
     release: "always",
     playable: true,
     comingSoon: false,
     gameKey: "anidle",
     description:
-      "Identify the anime from metadata comparisons and progressively revealed synopsis clues.",
+      "Name the exact anime by comparing each guess with the answer, with optional clues when you are stuck.",
     preview: {
       summary:
-        "Use metadata feedback from title guesses and unlock more synopsis clues as you progress.",
+        "Every guess shows what it shares with the answer. Narrow it down to one exact title.",
       rules: [
-        "Submit an anime title to compare its metadata with the answer.",
-        "Use higher/lower, matching, and partial-match feedback to narrow the possibilities.",
-        "Twenty guesses; optional hints become available later in the game.",
+        "Guess an anime to compare its year, genres, studio and more with the answer.",
+        "Matches, near misses and higher or lower arrows narrow it down.",
+        "Twenty guesses. Optional clues unlock as you miss, and cost points.",
       ],
       media: {
         type: "image",
@@ -141,8 +141,7 @@ export const GAMES_DIRECTORY: GameDirectoryEntry[] = [
   {
     slug: "poster-modified",
     title: "Poster Modified",
-    tagline:
-      "Recognize anime through spotlit, mosaic and shuffled posters.",
+    tagline: "Recognize anime through spotlit, mosaic and shuffled posters.",
     accentColor: "from-emerald-400 via-teal-400 to-sky-500",
     release: "daily",
     playable: false,
@@ -374,6 +373,7 @@ export const PRACTICE_MODES: GameDirectoryEntry[] = [
         "Same rules as the daily Anidle, with a new random puzzle whenever you finish one.",
       rules: [
         "Find one exact anime title in 20 accepted guesses.",
+        "Give up any time after your first guess; it counts as a loss in your practice tally.",
         "Nothing here counts toward your streak or daily score.",
       ],
     },

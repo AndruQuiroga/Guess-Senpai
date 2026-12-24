@@ -34,7 +34,7 @@ interface HintStripProps {
 }
 
 /**
- * Revealed hints, shown below the input. Rules-v2 hints are bought from the
+ * Revealed hints, shown below the input. Hints are bought from the
  * clue panel; this only displays what has been revealed.
  */
 export function HintStrip({ hints }: HintStripProps) {

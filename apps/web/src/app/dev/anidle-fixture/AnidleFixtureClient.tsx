@@ -12,10 +12,11 @@ import {
 import type { GameProgress } from "../../../types/progress";
 import type { AnidleGame } from "../../../types/puzzles";
 
-export type FixtureState = "empty" | "progress" | "solved" | "exhausted";
+export type FixtureState =
+  "empty" | "progress" | "solved" | "exhausted" | "gave-up";
 
 const puzzle: AnidleGame = {
-  rules: { version: "2", max_attempts: 20, hint_after_incorrect: [2, 4, 6] },
+  rules: { version: "3", max_attempts: 20, hint_after_incorrect: [3, 6, 9] },
   spec: [{ difficulty: 1, hints: ["year", "genres"] }],
   answer: "Mob Psycho 100",
   hints: {
@@ -126,7 +127,7 @@ function entry(index: number, id: number): AnidleGuessHistoryEntry {
 function progressFor(state: FixtureState): GameProgress | undefined {
   if (state === "empty") return undefined;
   const history: AnidleGuessHistoryEntry[] =
-    state === "progress"
+    state === "progress" || state === "gave-up"
       ? [entry(0, 2104), entry(1, 5114), entry(2, 101921)]
       : state === "solved"
         ? [entry(0, 2104), entry(1, 5114), entry(3, 21507)]
@@ -137,6 +138,7 @@ function progressFor(state: FixtureState): GameProgress | undefined {
     guesses: history.map((item) => item.guess),
     anidleHistory: history,
     attemptLimit: 20,
+    ...(state === "gave-up" ? { gaveUp: true } : {}),
   };
 }
 
@@ -150,9 +152,9 @@ export default function AnidleFixtureClient({
   );
   return (
     <div className="space-y-3">
-      <p className="rounded-md border border-signal-deep bg-signal-soft px-3 py-2 text-sm font-semibold text-signal-text">
+      <p className="break-words rounded-md border border-signal-deep bg-signal-soft px-3 py-2 text-sm font-semibold text-signal-text">
         LOCAL FIXTURE · NOT LIVE PUZZLE DATA ·
-        ?state=empty|progress|solved|exhausted
+        ?state=empty|progress|solved|exhausted|gave-up
       </p>
       <AnidlePage
         slug="anidle"

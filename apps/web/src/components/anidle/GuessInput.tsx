@@ -38,7 +38,9 @@ export function GuessInput({
   }, [fieldRef, submitting]);
 
   return (
-    <div className="space-y-2">
+    // Phones: the field sticks under the 101px-high mobile nav bar, so it stays
+    // in reach however long the list of guesses gets.
+    <div className="space-y-2 max-sm:sticky max-sm:top-[101px] max-sm:z-[25] max-sm:-mx-4 max-sm:bg-ink max-sm:px-4 max-sm:py-2">
       {showPrompt ? (
         <p className="text-lg font-semibold text-paper">
           Enter a first guess to start

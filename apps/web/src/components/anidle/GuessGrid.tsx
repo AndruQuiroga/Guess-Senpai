@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { GuessCards } from "./GuessCards";
+import { REVEAL_CSS, revealProps } from "./reveal";
 import {
   LIST_COLUMNS,
   SCALAR_COLUMNS,
@@ -12,18 +14,19 @@ import {
   type ListKey,
   type Tone,
 } from "./tiles";
+import { usePhoneLayout } from "./usePhoneLayout";
 
 /*
- * Layout: a real table with one column per attribute (Title, Year, Score,
+ * Layout: phones get stacked cards (GuessCards); wider screens get a real table with one column per attribute (Title, Year, Score,
  * Popularity, Episodes, Format, Source, Genres, Tags, Studio), newest guess on
- * top. It scrolls sideways on narrow screens with the title column pinned.
+ * top. Only one of the two is rendered, so screen readers never meet both. The
+ * table scrolls sideways when it must, with the title column pinned.
  * Every cell carries a screen-reader sentence, and tone is always backed by an
  * icon or text. List columns show matches (✓) before misses (✗); genres are
  * always complete, tags and studios fold the rest into "+n" so a long tag or
  * production-committee list can't swamp the row. Inside the wide page layout
  * every column fits without scrolling on a desktop screen.
  */
-const STAGGER_MS = 70;
 const LIST_LIMITS: Partial<Record<ListKey, number>> = { tags: 3, studios: 2 };
 /** Room for chips to wrap two or three to a line instead of stacking. */
 const LIST_WIDTHS: Partial<Record<ListKey, string>> = {
@@ -31,26 +34,6 @@ const LIST_WIDTHS: Partial<Record<ListKey, string>> = {
   tags: "w-[15rem]",
   studios: "w-[12rem]",
 };
-
-const REVEAL_CSS = `
-@keyframes anidle-reveal {
-  from { opacity: 0; transform: rotateX(80deg) scale(0.9); }
-  to { opacity: 1; transform: none; }
-}
-.anidle-reveal { animation: anidle-reveal 380ms ease-out backwards; }
-@media (prefers-reduced-motion: reduce) {
-  .anidle-reveal { animation: none; }
-}
-`;
-
-function revealProps(index: number | null) {
-  return index != null
-    ? {
-        className: "anidle-reveal",
-        style: { animationDelay: `${index * STAGGER_MS}ms` },
-      }
-    : { className: "", style: undefined };
-}
 
 const CELL = "border-b border-line px-1 py-1.5 align-top";
 
@@ -301,6 +284,7 @@ export function GuessGrid({
   hydrating = false,
   hydrationProgress,
 }: GuessGridProps) {
+  const phone = usePhoneLayout();
   const rows = evaluations
     .map((evaluation, index) => ({ evaluation, index }))
     .filter(
@@ -316,48 +300,52 @@ export function GuessGrid({
       <style>{REVEAL_CSS}</style>
       <GridLegend />
       <div className="relative min-h-[4rem]">
-        <div className="overflow-x-auto rounded-lg border border-line bg-surface-raised">
-          <table className="w-full min-w-[52rem] border-collapse text-left">
-            <caption className="sr-only">
-              Guess history, newest first. Each column compares one attribute
-              with the answer.
-            </caption>
-            <thead>
-              <tr className="text-xs font-semibold uppercase tracking-wide text-muted">
-                <th
-                  scope="col"
-                  className="sticky left-0 z-10 bg-surface-raised px-2 py-2"
-                >
-                  Title
-                </th>
-                {SCALAR_COLUMNS.map((column) => (
-                  <th scope="col" className="px-2 py-2" key={column.key}>
-                    {column.label}
-                  </th>
-                ))}
-                {LIST_COLUMNS.map((column) => (
+        {phone ? (
+          <GuessCards rows={rows} animateIndex={animateIndex} />
+        ) : (
+          <div className="overflow-x-auto rounded-lg border border-line bg-surface-raised">
+            <table className="w-full min-w-[52rem] border-collapse text-left">
+              <caption className="sr-only">
+                Guess history, newest first. Each column compares one attribute
+                with the answer.
+              </caption>
+              <thead>
+                <tr className="text-xs font-semibold uppercase tracking-wide text-muted">
                   <th
                     scope="col"
-                    className={`px-2 py-2 ${LIST_WIDTHS[column.key] ?? ""}`}
-                    key={column.key}
+                    className="sticky left-0 z-10 bg-surface-raised px-2 py-2"
                   >
-                    {column.label}
+                    Title
                   </th>
+                  {SCALAR_COLUMNS.map((column) => (
+                    <th scope="col" className="px-2 py-2" key={column.key}>
+                      {column.label}
+                    </th>
+                  ))}
+                  {LIST_COLUMNS.map((column) => (
+                    <th
+                      scope="col"
+                      className={`px-2 py-2 ${LIST_WIDTHS[column.key] ?? ""}`}
+                      key={column.key}
+                    >
+                      {column.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(({ evaluation, index }) => (
+                  <GridRow
+                    key={index}
+                    evaluation={evaluation}
+                    attempt={index + 1}
+                    animate={animateIndex === index}
+                  />
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(({ evaluation, index }) => (
-                <GridRow
-                  key={index}
-                  evaluation={evaluation}
-                  attempt={index + 1}
-                  animate={animateIndex === index}
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </tbody>
+            </table>
+          </div>
+        )}
         {hydrating ? (
           <div
             className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 rounded-md bg-ink px-6 py-4 text-center"
