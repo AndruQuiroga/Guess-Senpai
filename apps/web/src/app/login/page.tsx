@@ -34,8 +34,9 @@ export default function LoginPage() {
             Continue with AniList
           </button>
           <p className="text-xs leading-relaxed text-muted">
-            You&apos;ll be redirected to AniList to approve access. You can
-            disconnect anytime from your AniList settings.
+            You&apos;ll be redirected to AniList to approve access. GuessSenpai
+            uses it once, to read your name and picture, and doesn&apos;t keep
+            it. Practising from your list needs a public AniList profile.
           </p>
         </div>
       </PanelSection>

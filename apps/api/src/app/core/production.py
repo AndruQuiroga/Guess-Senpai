@@ -9,9 +9,11 @@ import subprocess
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
+from redis.asyncio import Redis
 
 from .config import settings
 from .database import _ping_database, get_engine
+from ..services.session import LEGACY_SESSION_PREFIX
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +64,28 @@ def migrate() -> None:
     subprocess.run(["alembic", "upgrade", "head"], check=True)
 
 
+async def forget_cached_logins() -> None:
+    """Delete cached sessions from releases that kept AniList logins in them.
+
+    Players stay signed in: a session missing from the cache is read from the
+    database. Runs on every start, since a rollback could write new ones.
+    """
+    if not settings.redis_url:
+        return
+    client = Redis.from_url(settings.redis_url, socket_connect_timeout=5, socket_timeout=5)
+    try:
+        keys = [key async for key in client.scan_iter(match=f"{LEGACY_SESSION_PREFIX}*", count=500)]
+        if keys:
+            await client.delete(*keys)
+            # The append-only file keeps deleted values until it is rewritten.
+            await client.bgrewriteaof()
+            logger.warning("Deleted %d cached sessions that held AniList logins", len(keys))
+    except Exception:
+        logger.warning("Could not check the cache for old AniList logins", exc_info=True)
+    finally:
+        await client.aclose()
+
+
 if __name__ == "__main__":
     if not settings.session_cookie_secure:
         raise RuntimeError("Production requires SESSION_COOKIE_SECURE=true")
@@ -69,5 +93,6 @@ if __name__ == "__main__":
         raise RuntimeError("Production requires a generated session secret")
     asyncio.run(wait_for_database())
     migrate()
+    asyncio.run(forget_cached_logins())
     # OAuth callback query strings contain one-time credentials.
     os.execvp("uvicorn", ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"])

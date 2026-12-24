@@ -7,13 +7,11 @@ production definition is `infra/stack.yml`, fetched from this Git repository.
 Cloudflare Tunnel forwards its hostname to the existing Traefik VIP; Traefik
 strips `/api` before forwarding browser API requests. Portainer stays private.
 
-> **Since 2026-12-23 the code's home is Stache Hub and GitHub is a copy.** The
-> GitHub Actions workflow is off, so the build and release-PR steps below no
-> longer run and nothing builds new images until `stache release` is set up for
-> this app. Portainer still polls GitHub's copy of `main`, and any commit there
-> can make it redeploy the stack. Merge on Stache Hub only, and nothing into
-> `main` until the switch in stache-infra's
-> `docs/plans/guesssenpai-release-go-live.md` has turned that polling off.
+> **Out of date since 2026-12-23.** The code's home is Stache Hub, GitHub is a
+> copy, and Portainer and GitHub Actions no longer deploy anything. Releases run
+> with `scripts/stache release guesssenpai` in stache-infra, whose
+> `stacks/guesssenpai/stack.yml` is the live definition. The text below is
+> history, except "Migrations and rollback".
 
 ## Build and release
 

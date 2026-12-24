@@ -18,10 +18,11 @@ def callback_setup(monkeypatch):
     monkeypatch.setattr(auth.settings, "frontend_base_url", "https://example.test")
     monkeypatch.setattr(auth.settings, "session_cookie_secure", True)
     issued = []
+    app.state.redirect_to = None
 
     class Manager:
         async def consume_state(self, state):
-            return SimpleNamespace(redirect_to=None)
+            return SimpleNamespace(redirect_to=app.state.redirect_to)
 
         async def issue_session(self, session):
             issued.append(session)
@@ -59,7 +60,29 @@ async def test_token_only_response_resolves_viewer_before_creating_session(callb
     assert issued[0].user_id == 123
     assert issued[0].username == "TestViewer"
     assert issued[0].avatar == "https://example.test/avatar.png"
-    assert issued[0].access_token == "synthetic-token"
+    assert "synthetic-token" not in repr(issued[0])
+    assert f"Max-Age={auth.SESSION_LIFETIME_SECONDS}" in response.headers["set-cookie"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "wanted, location",
+    [
+        ("https://example.test/archive?x=1", "https://example.test/archive?x=1"),
+        ("https://evil.test/", "https://example.test"),
+    ],
+)
+async def test_sign_in_only_returns_to_our_own_site(callback_setup, monkeypatch, wanted, location):
+    app, _ = callback_setup
+    app.state.redirect_to = wanted
+
+    async def request(query, variables, token=None):
+        return {"Viewer": {"id": 123, "name": "TestViewer"}}
+
+    monkeypatch.setattr(anilist, "gql_request", request)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://example.test") as client:
+        response = await client.get("/auth/anilist/callback", params={"code": "synthetic", "state": "synthetic"})
+    assert response.headers["location"] == location
 
 
 @pytest.mark.asyncio

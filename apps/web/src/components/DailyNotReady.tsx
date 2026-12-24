@@ -99,7 +99,7 @@ export function DailyNotReady({
           </p>
           <p className="text-base text-muted">
             {asking
-              ? "The first visit of the day can take a minute."
+              ? "This can take a minute."
               : "We couldn't get them just now. This page keeps trying while it's open."}
           </p>
         </div>

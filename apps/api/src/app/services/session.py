@@ -19,7 +19,10 @@ from ..db import models
 from .cache import CacheBackend, get_cache
 
 STATE_PREFIX = "guesssenpai:auth:state:"
-SESSION_PREFIX = "guesssenpai:auth:session:"
+SESSION_PREFIX = "guesssenpai:auth:session-v2:"
+# Entries written before 2026-12-23 hold AniList logins; `core.production`
+# deletes them on start. The sessions themselves live in the database.
+LEGACY_SESSION_PREFIX = "guesssenpai:auth:session:"
 
 
 @dataclass
@@ -33,11 +36,8 @@ class SessionData:
     user_id: int
     username: Optional[str]
     avatar: Optional[str]
-    access_token: str
     expires_at: float
     created_at: float
-    refresh_token: Optional[str] = None
-    refresh_expires_at: Optional[float] = None
     session_id: Optional[str] = None
 
 
@@ -66,11 +66,8 @@ class SessionManager:
             "user_id": payload["user_id"],
             "username": payload["username"],
             "avatar": payload["avatar"],
-            "access_token": payload["access_token"],
             "expires_at": payload["expires_at"],
             "created_at": payload["created_at"],
-            "refresh_token": payload.get("refresh_token"),
-            "refresh_expires_at": payload.get("refresh_expires_at"),
             "session_id": payload.get("session_id"),
         }
 
@@ -80,15 +77,8 @@ class SessionManager:
                 user_id=int(payload["user_id"]),
                 username=payload.get("username"),
                 avatar=payload.get("avatar"),
-                access_token=str(payload["access_token"]),
                 expires_at=float(payload["expires_at"]),
                 created_at=float(payload["created_at"]),
-                refresh_token=payload.get("refresh_token"),
-                refresh_expires_at=(
-                    float(payload["refresh_expires_at"])
-                    if payload.get("refresh_expires_at") is not None
-                    else None
-                ),
                 session_id=str(payload.get("session_id")) if payload.get("session_id") else None,
             )
         except (KeyError, TypeError, ValueError):
@@ -132,12 +122,7 @@ class SessionManager:
         session_id = str(uuid.uuid4())
         signed = self.serializer.dumps(session_id)
         issued_at = datetime.fromtimestamp(session.created_at, tz=timezone.utc)
-        access_expires_at = datetime.fromtimestamp(session.expires_at, tz=timezone.utc)
-        refresh_expires_at = (
-            datetime.fromtimestamp(session.refresh_expires_at, tz=timezone.utc)
-            if session.refresh_expires_at
-            else None
-        )
+        expires_at = datetime.fromtimestamp(session.expires_at, tz=timezone.utc)
         token_hash = self._hash_session_token(session_id)
 
         session_factory = self.session_factory
@@ -149,19 +134,11 @@ class SessionManager:
                         id=session.user_id,
                         username=session.username,
                         avatar=session.avatar,
-                        access_token=session.access_token,
-                        access_token_expires_at=access_expires_at,
-                        refresh_token=session.refresh_token,
-                        refresh_token_expires_at=refresh_expires_at,
                     )
                     db_session.add(user)
                 else:
                     user.username = session.username
                     user.avatar = session.avatar
-                    user.access_token = session.access_token
-                    user.access_token_expires_at = access_expires_at
-                    user.refresh_token = session.refresh_token
-                    user.refresh_token_expires_at = refresh_expires_at
 
                 db_session.add(
                     models.Session(
@@ -169,7 +146,7 @@ class SessionManager:
                         user=user,
                         token_hash=token_hash,
                         issued_at=issued_at,
-                        expires_at=access_expires_at,
+                        expires_at=expires_at,
                     )
                 )
                 await db_session.commit()
@@ -233,76 +210,12 @@ class SessionManager:
                     user_id=user.id,
                     username=user.username,
                     avatar=user.avatar,
-                    access_token=user.access_token,
                     expires_at=stored_session.expires_at.timestamp(),
                     created_at=stored_session.issued_at.timestamp(),
-                    refresh_token=user.refresh_token,
-                    refresh_expires_at=(
-                        user.refresh_token_expires_at.timestamp() if user.refresh_token_expires_at else None
-                    ),
                 )
                 await db_session.commit()
                 await self._cache_session(data)
                 return data
-            except Exception:
-                await db_session.rollback()
-                raise
-
-    async def update_session_tokens(
-        self,
-        session_id: str,
-        *,
-        access_token: str,
-        expires_at: float,
-        refresh_token: Optional[str],
-        refresh_expires_at: Optional[float] = None,
-    ) -> Optional[SessionData]:
-        session_factory = self.session_factory
-        async with session_factory() as db_session:
-            try:
-                result = await db_session.execute(
-                    select(models.Session)
-                    .options(selectinload(models.Session.user))
-                    .where(models.Session.id == session_id)
-                )
-                stored_session = result.scalar_one_or_none()
-                if stored_session is None or stored_session.revoked_at is not None:
-                    await db_session.commit()
-                    return None
-
-                user = stored_session.user
-                if user is None:
-                    await db_session.commit()
-                    return None
-
-                access_expires_at = datetime.fromtimestamp(expires_at, tz=timezone.utc)
-                refresh_expires_dt = (
-                    datetime.fromtimestamp(refresh_expires_at, tz=timezone.utc)
-                    if refresh_expires_at
-                    else None
-                )
-
-                stored_session.expires_at = access_expires_at
-                user.access_token = access_token
-                user.access_token_expires_at = access_expires_at
-                user.refresh_token = refresh_token
-                user.refresh_token_expires_at = refresh_expires_dt
-
-                await db_session.commit()
-
-                updated = SessionData(
-                    session_id=session_id,
-                    user_id=user.id,
-                    username=user.username,
-                    avatar=user.avatar,
-                    access_token=access_token,
-                    expires_at=expires_at,
-                    created_at=stored_session.issued_at.timestamp(),
-                    refresh_token=refresh_token,
-                    refresh_expires_at=refresh_expires_at,
-                )
-                await self._cache_session(updated)
-                return updated
             except Exception:
                 await db_session.rollback()
                 raise

@@ -18,6 +18,8 @@ def test_frontend_base_url_is_added_to_cors_origins(monkeypatch):
         def __init__(self) -> None:
             self.cors_origins = ["https://api.example"]
             self.frontend_base_url = "https://frontend.example"
+            self.notifications_enabled = False
+            self.live_rooms_enabled = False
 
     custom_settings = DummySettings()
 
@@ -27,3 +29,14 @@ def test_frontend_base_url_is_added_to_cors_origins(monkeypatch):
     cors_options = _get_cors_options(app_main)
 
     assert "https://frontend.example" in cors_options["allow_origins"]
+
+
+def test_unfinished_features_are_off_unless_switched_on(monkeypatch):
+    def paths():
+        return {getattr(route, "path", "") for route in app_main.create_app().routes}
+
+    unfinished = {"/notifications/subscribe", "/notifications/unsubscribe", "/live/lobby/{slug}/{lobby_id}", "/live/match/{slug}/{match_id}"}
+    assert not unfinished & paths()
+    monkeypatch.setattr(app_main.settings, "notifications_enabled", True)
+    monkeypatch.setattr(app_main.settings, "live_rooms_enabled", True)
+    assert unfinished <= paths()

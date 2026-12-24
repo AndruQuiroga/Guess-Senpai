@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 
+import { LIVE_ROOMS_ENABLED } from "../../../../config/features";
 import type { DailyPuzzleResponse } from "../../../../types/puzzles";
 import { findPuzzleSlug } from "../slugs";
 import { LiveGameClient } from "./LiveGameClient";
@@ -68,6 +69,7 @@ export default async function LiveGamePage({
 }: {
   params: Promise<{ slug: string }>;
 }) {
+  if (!LIVE_ROOMS_ENABLED) notFound();
   const { slug } = await params;
   const slugDefinition = findPuzzleSlug(slug);
   if (!slugDefinition) {

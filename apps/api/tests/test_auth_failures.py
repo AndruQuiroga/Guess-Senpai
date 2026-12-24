@@ -35,7 +35,6 @@ async def test_invalid_oauth_state_never_exchanges_code(auth_app, monkeypatch):
     monkeypatch.setattr(auth.anilist, "exchange_code_for_token", forbidden)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=auth_app), base_url="http://test") as client:
         assert (await client.get("/auth/anilist/callback", params={"code": "synthetic", "state": "expired"})).status_code == 400
-        assert (await client.post("/auth/anilist/refresh")).status_code == 401
 
 
 @pytest.mark.asyncio

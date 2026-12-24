@@ -196,7 +196,7 @@ def list_collection(entries_by_status: dict[str, list]) -> MediaListCollection:
 
 @pytest.fixture
 def signed_in(monkeypatch):
-    user = engine.UserContext(user_id=42, username="senpai", access_token="token")
+    user = engine.UserContext(user_id=42, username="senpai")
 
     async def resolve(request):
         return user

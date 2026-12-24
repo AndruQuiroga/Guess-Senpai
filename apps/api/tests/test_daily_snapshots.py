@@ -83,7 +83,7 @@ async def test_published_daily_is_shared_and_survives_upstream_change(local_gene
 
     monkeypatch.setattr(engine, "_assemble_daily_puzzle", must_not_generate)
     for user_id in (71, 72):
-        user = engine.UserContext(user_id=user_id, username="test", access_token="unused")
+        user = engine.UserContext(user_id=user_id, username="test")
         other = await engine.get_daily_puzzle(day, user=user, include_guess_opening=True)
         assert other.model_dump(mode="json") == first.model_dump(mode="json")
     async with get_session_factory()() as session:

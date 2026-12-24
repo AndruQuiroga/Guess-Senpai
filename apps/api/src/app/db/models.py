@@ -28,8 +28,10 @@ class User(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     username: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     avatar: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
-    access_token: Mapped[str] = mapped_column(Text)
-    access_token_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Unused and always empty since 2026-12-23: AniList logins are not stored.
+    # Kept so the previous release can start after a rollback; drop them later.
+    access_token: Mapped[str] = mapped_column(Text, server_default="")
+    access_token_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     refresh_token: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     refresh_token_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -35,20 +35,21 @@ Docker Compose defines web, API, Redis, and PostgreSQL services.
 | Guess the Opening                         | AnimeThemes integration, frontend component and tests                                                                                       | `release: "daily"`; listed only when daily availability reports a playable clip set                                                     |
 | Mystery Voice, Emoji Synopsis, Quote Quiz | Directory entries with `release: "unreleased"`, illustrations                                                                               | Hidden from all lists; direct routes show a "not available yet" page                                                                    |
 | Daily score                               | `utils/dailyScore.ts`, sidebar / mobile bar / Today                                                                                         | Client-side presentation (1,000 per mode); not competitive or server-verified                                                           |
-| Daily puzzles                             | UTC-date keyed PostgreSQL snapshots with rules version, reset time, availability, and stable set/mode IDs                                   | First publication still depends on upstream metadata; published dates remain immutable, unavailable past dates are not backfilled       |
-| Accounts                                  | AniList OAuth state, signed session identifier, database-backed sessions, refresh/logout/me                                                 | Requires configured credentials and database; no independent email/password account system found                                        |
+| Daily puzzles | UTC-date keyed PostgreSQL snapshots with rules version, reset time, availability, and stable set/mode IDs; `services/daily_publisher.py` | The API publishes each day itself just after 00:00 UTC and retries every 3 minutes. It waits up to 15 minutes for AnimeThemes, unless a player asks first. `/health/daily` answers 503 once a set is 30 minutes late |
+| Accounts | AniList OAuth state, signed session identifier, database-backed sessions, logout/me | The AniList login is used once at sign-in and never stored (since 2026-12-23), so list practice needs a public AniList profile. After sign-in players only return to our own site (`services/redirects.py`) |
 | Progress and streaks                      | Browser hooks, API endpoints and SQL repositories                                                                                           | Client-supplied progress is not an authoritative competitive score system                                                               |
 | Archive                                   | Published snapshot index and dated snapshot pages                                                                                           | Only published dates are listed; unpublished past dates are unavailable                                                                 |
 | Sharing                                   | Share text, composer/recap UI, OpenGraph image route                                                                                        | No social network or discussion system found                                                                                            |
-| Live rooms                                | Lobby/match WebSockets and frontend client                                                                                                  | In-process room state; client identity, guesses and timers; no authoritative scoring or distributed room coordination                   |
-| PWA and notifications                     | Manifest, worker caching, subscribe/unsubscribe and push dispatch service                                                                   | Partial offline support; no scheduler/caller for daily dispatch found                                                                   |
+| Live rooms | Lobby/match WebSockets and frontend client | Switched off since 2026-12-23: `LIVE_ROOMS_ENABLED` in the API and in `apps/web/src/config/features.ts`. In-process room state, no authoritative scoring |
+| PWA and notifications | Manifest, worker caching, subscribe/unsubscribe and push dispatch service | Notifications switched off since 2026-12-23: `NOTIFICATIONS_ENABLED` in the same two places. Nothing schedules a dispatch |
 
 ## How the parts fit together
 
 1. Frontend pages fetch the API using `API_BASE_URL` on the server and
    `NEXT_PUBLIC_API_BASE` in browser code.
 2. `/puzzles/today` uses UTC dates and returns a persisted shared daily set.
-   First publication generates content from the shared source pool; account lists
+   The API's background publisher builds it just after midnight; a visitor who
+   comes first still triggers it. Publication generates content from the shared source pool; account lists
    do not affect daily selection. Later reads serve its database snapshot.
 3. AniList supplies metadata and character images; AnimeThemes supplies optional
    opening clips. Cache services reduce upstream requests. SQL indexes support
