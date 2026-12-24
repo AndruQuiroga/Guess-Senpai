@@ -46,7 +46,16 @@ vi.mock("../../utils/evaluateAnidleGuess", () => ({
 
 vi.mock("../../hooks/useTitleSuggestions", () => ({
   useTitleSuggestions: () => ({
-    suggestions: [{ id: 7, title: "Retryable Guess" }],
+    // Only listed titles can be submitted, so list the ones these tests type.
+    suggestions: [
+      "Retryable Guess",
+      "Last miss",
+      "Anime 0",
+      "Alias",
+      "Invalid",
+      "Correct Title",
+      "zzqq",
+    ].map((title, index) => ({ id: 7 + index, title })),
     loading: false,
     error: null,
   }),

@@ -36,7 +36,7 @@ describe("NextPuzzleButton", () => {
     query.value = "d=2026-10-01";
     render(
       <ResultCard
-        solved
+        outcome="solved"
         answer="A"
         attempts={1}
         maxAttempts={20}

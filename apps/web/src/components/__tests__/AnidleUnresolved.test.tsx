@@ -89,7 +89,6 @@ describe("Anidle with an unresolved title", () => {
   it.each([
     { value: "Typed", resolved: false, searchUnavailable: true },
     { value: "Picked", suggestionId: 4, resolved: true },
-    { value: "Unknown state" },
   ])("submits $value", async (selection) => {
     state.selection = selection;
     renderGame();

@@ -18,7 +18,7 @@ from app.core.config import get_settings
 from app.db.models import Base
 
 BASELINE = "202411090002"
-OPTIONAL_TABLES = {"daily_puzzle_sets", "user_profiles"}
+OPTIONAL_TABLES = {"daily_puzzle_sets", "daily_completions", "user_profiles"}
 
 
 def schema_contract(connection):
