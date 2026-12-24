@@ -12,7 +12,7 @@ from ..core.config import settings
 from ..core.database import get_session_factory
 from ..db.models import DailyPuzzleSet
 from ..puzzles import engine
-from . import anilist, animethemes
+from . import anilist, animethemes, daily_announcement
 
 logger = logging.getLogger(__name__)
 
@@ -69,9 +69,16 @@ async def publish_if_missing(now: Optional[datetime] = None) -> float:
     return min(MAX_SLEEP_SECONDS, max(1.0, until_next_day + 1.0))
 
 
+async def look() -> float:
+    """Publish, then announce the day whoever published it; return the seconds until the next look."""
+    wait = await publish_if_missing()
+    retry = await daily_announcement.announce_today()
+    return wait if retry is None else min(wait, retry)
+
+
 async def run() -> None:
     while True:
-        await asyncio.sleep(await publish_if_missing())
+        await asyncio.sleep(await look())
 
 
 _task: Optional["asyncio.Task[None]"] = None
