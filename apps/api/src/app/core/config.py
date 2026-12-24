@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import List, Optional
 
-from pydantic import Field, HttpUrl, field_validator
+from pydantic import Field, HttpUrl, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     guess_opening_pool_enabled: bool = Field(default=True, alias="GUESS_OPENING_POOL_ENABLED")
 
     daily_publisher_enabled: bool = Field(default=True, alias="DAILY_PUBLISHER_ENABLED")
+    # Posts once a day when the set is live, linking to FRONTEND_BASE_URL. Empty means off.
+    discord_daily_webhook_url: SecretStr = Field(default=SecretStr(""), alias="DISCORD_DAILY_WEBHOOK_URL")
     # Unfinished features, off until they are ready for players.
     live_rooms_enabled: bool = Field(default=False, alias="LIVE_ROOMS_ENABLED")
     notifications_enabled: bool = Field(default=False, alias="NOTIFICATIONS_ENABLED")
