@@ -9,7 +9,10 @@ import { NavIcon } from "./NavIcon";
 const rowBase =
   "inline-flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-sm font-semibold transition";
 
-/** Account / sign-in controls. `compact` is the icon-only mobile top bar. */
+/**
+ * Account / sign-in controls. `compact` is the icon-only mobile top bar, which
+ * has no room for "Log out"; the account page has it there.
+ */
 export function NavAccount({ compact = false }: { compact?: boolean }) {
   const { account, loading, resolved, error, refresh, logout } = useAccount();
   const pathname = usePathname() ?? "";
@@ -80,15 +83,15 @@ export function NavAccount({ compact = false }: { compact?: boolean }) {
         )}
         {compact ? null : <span className="min-w-0 truncate">{name}</span>}
       </Link>
-      <button
-        type="button"
-        onClick={() => void logout()}
-        className={`${rowBase} text-muted hover:bg-hover hover:text-paper ${
-          compact ? "" : "w-full"
-        }`}
-      >
-        Log out
-      </button>
+      {compact ? null : (
+        <button
+          type="button"
+          onClick={() => void logout()}
+          className={`${rowBase} w-full text-muted hover:bg-hover hover:text-paper`}
+        >
+          Log out
+        </button>
+      )}
     </div>
   );
 }

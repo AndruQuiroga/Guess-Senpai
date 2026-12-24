@@ -239,7 +239,7 @@ function MobileNav({
             <Link
               href="/how-to-play#daily-score"
               aria-label={`Today's score ${formatDailyScore(score)}. How scoring works`}
-              className="inline-flex min-h-11 items-center rounded-md px-2 text-sm font-semibold text-muted no-underline hover:text-paper"
+              className="inline-flex min-h-11 items-center whitespace-nowrap rounded-md px-2 text-sm font-semibold text-muted no-underline hover:text-paper"
             >
               {formatDailyScore(score)}
             </Link>

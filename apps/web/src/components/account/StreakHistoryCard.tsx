@@ -24,6 +24,8 @@ function formatDate(dateString: string): string {
   return parsed.toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
+    // Puzzle days are UTC dates; local time would show the day before.
+    timeZone: "UTC",
   });
 }
 

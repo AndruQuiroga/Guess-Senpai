@@ -62,6 +62,11 @@ export function matchesSeriesTitle(guess: string, meta: SeasonMeta): boolean {
   );
 }
 
+/** "WINTER" as "Winter". */
+function seasonName(season: string): string {
+  return season.charAt(0) + season.slice(1).toLowerCase();
+}
+
 export function seasonBonusLines(
   meta: SeasonMeta,
   answers: SeasonAnswers,
@@ -94,8 +99,10 @@ export function seasonBonusLines(
       result.push(
         line(
           "Release season + exact year",
-          answers.season ? `${answers.season} ${answers.year}`.trim() : "",
-          `${season} ${year}`,
+          answers.season
+            ? `${seasonName(answers.season)} ${answers.year}`.trim()
+            : "",
+          `${seasonName(season)} ${year}`,
           exactYear && answers.season === season ? "correct" : "wrong",
           RELEASE_SEASON_POINTS,
         ),

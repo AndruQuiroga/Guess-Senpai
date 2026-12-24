@@ -6,6 +6,7 @@ import { RecentMediaList } from "../../components/account/RecentMediaList";
 import { SharePanel } from "../../components/account/SharePanel";
 import { StreakHistoryCard } from "../../components/account/StreakHistoryCard";
 import { DifficultyPreferenceCard } from "../../components/account/DifficultyPreferenceCard";
+import { LogOutButton } from "../../components/account/LogOutButton";
 import { AccountUnavailable } from "../../components/account/AccountUnavailable";
 
 const API_BASE =
@@ -127,6 +128,7 @@ export default async function AccountPage() {
             <p className="text-xs text-muted">
               {completionRatePercent}% completion rate
             </p>
+            <LogOutButton />
           </div>
         </PanelSection>
       </header>
