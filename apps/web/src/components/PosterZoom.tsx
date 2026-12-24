@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import type { GameProgress } from "../types/progress";
 import type { PosterZoomGame, PosterZoomRound } from "../types/puzzles";
@@ -16,7 +16,14 @@ import {
   RoundResult,
   RoundTabs,
 } from "./rounds/RoundUI";
+import {
+  RoundActions,
+  refuseTitles,
+  useRoundSubmission,
+  type SubmitMode,
+} from "./rounds/RoundActions";
 import { buildOutcome, difficultyLabel, line } from "./rounds/scoring";
+import { useRoundDraft } from "./rounds/useRoundDraft";
 import { useRoundGame, type RoundGameState } from "./rounds/useRoundGame";
 import {
   matchesSeriesTitle,
@@ -129,7 +136,7 @@ export default function PosterZoom({
         />
       ) : (
         <PosterRound
-          key={game.view}
+          key={`${game.puzzleKey}:${game.view}`}
           index={game.view}
           round={rounds[game.view]}
           label={`Round ${game.view + 1} · ${tabs[game.view].label}`}
@@ -159,75 +166,73 @@ function PosterRound({
 }) {
   const record = game.records[index];
   const fieldRef = useRef<TitleGuessFieldHandle | null>(null);
-  const [title, setTitle] = useState(String(record.answers.title ?? ""));
-  const [bonus, setBonus] = useState({
-    year: String(record.answers.year ?? ""),
-    season: String(record.answers.season ?? ""),
-    seasonNumber: String(record.answers.seasonNumber ?? ""),
-  });
-  const [genresShown, setGenresShown] = useState(
-    Boolean(record.answers.genresShown),
+  const {
+    draft,
+    update,
+    clear: clearDraft,
+  } = useRoundDraft(
+    `${modified ? "poster_modified" : "poster_zoomed"}:${game.puzzleKey}:${index}`,
+    { title: "", bonus: { year: "", season: "", seasonNumber: "" } },
   );
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { title, bonus } = draft;
+  const genresShown = Boolean(record.answers.genresShown);
+  const { busy, notice, setNotice, run } = useRoundSubmission(
+    "Couldn't check your answer. Try again.",
+  );
 
   const { zooms } = splitHints(record.hints, genresShown);
   const hintCost = zooms * ZOOM_HINT_COST + (genresShown ? GENRE_HINT_COST : 0);
 
-  const submit = useCallback(
-    async (event?: FormEvent) => {
-      event?.preventDefault();
-      if (busy) return;
-      const selection = fieldRef.current?.submit() ?? null;
-      const guess = (selection?.value ?? title).trim();
-      if (!guess) {
-        setError("Type an anime title first.");
-        return;
-      }
-      setBusy(true);
-      setError(null);
-      try {
-        const titleCorrect =
-          matchesSeriesTitle(guess, round.meta) ||
+  const submit = (mode: SubmitMode) => {
+    const selection = fieldRef.current?.submit() ?? null;
+    const guess = (selection?.value ?? title).trim();
+    if (!guess && mode !== "give-up") {
+      // One answer per round: never spend it on an accidental blank.
+      setNotice({
+        text: 'Type an anime title first, or press "I don\'t know".',
+      });
+      return;
+    }
+    const refusal = refuseTitles([selection], mode);
+    if (refusal) {
+      setNotice(refusal);
+      if (!refusal.allowTyped) fieldRef.current?.focus();
+      return;
+    }
+    void run(async () => {
+      const titleCorrect =
+        Boolean(guess) &&
+        (matchesSeriesTitle(guess, round.meta) ||
           (await verifyGuess(round.mediaId, guess, selection?.suggestionId))
-            .animeMatch;
-        const outcome = buildOutcome(
-          [
-            line(
-              "Title",
-              guess,
-              round.answer,
-              titleCorrect ? "correct" : "wrong",
-              POSTER_POINTS.title,
-            ),
-            ...seasonBonusLines(round.meta, bonus, titleCorrect),
-          ],
-          hintCost,
-          seasonRoundMax(POSTER_POINTS.title, round.meta),
-        );
-        game.submitRound(index, {
-          answers: {
-            title: guess,
-            season: bonus.season,
-            year: bonus.year,
-            seasonNumber: bonus.seasonNumber,
-            genresShown,
-          },
-          guesses: guess ? [guess] : [],
-          outcome,
-        });
-      } catch (caught) {
-        setError(
-          caught instanceof Error
-            ? caught.message
-            : "Couldn't check your answer. Try again.",
-        );
-      } finally {
-        setBusy(false);
-      }
-    },
-    [busy, bonus, game, genresShown, hintCost, index, round, title],
-  );
+            .animeMatch);
+      const outcome = buildOutcome(
+        [
+          line(
+            "Title",
+            guess,
+            round.answer,
+            titleCorrect ? "correct" : "wrong",
+            POSTER_POINTS.title,
+          ),
+          ...seasonBonusLines(round.meta, bonus, titleCorrect),
+        ],
+        hintCost,
+        seasonRoundMax(POSTER_POINTS.title, round.meta),
+      );
+      game.submitRound(index, {
+        answers: {
+          title: guess,
+          season: bonus.season,
+          year: bonus.year,
+          seasonNumber: bonus.seasonNumber,
+          genresShown,
+        },
+        guesses: guess ? [guess] : [],
+        outcome,
+      });
+      clearDraft();
+    });
+  };
 
   const genres = useMemo(() => round.meta.genres.slice(0, 4), [round]);
 
@@ -249,7 +254,11 @@ function PosterRound({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-5">
+    <form
+      // Only the buttons send a round in; Enter in a field never does.
+      onSubmit={(event) => event.preventDefault()}
+      className="space-y-5"
+    >
       <div className="grid gap-5 xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
         <figure className="space-y-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -278,7 +287,6 @@ function PosterRound({
             disabled={busy}
             onBuy={(id) => {
               if (id === "genres") {
-                setGenresShown(true);
                 game.takeHint(index, { genresShown: true });
               } else {
                 game.takeHint(index);
@@ -319,8 +327,12 @@ function PosterRound({
               ref={fieldRef}
               id={`poster-title-${index}`}
               value={title}
-              onValueChange={setTitle}
-              onSubmit={() => void submit()}
+              onValueChange={(next) => {
+                setNotice(null);
+                update((current) => ({ ...current, title: next }));
+              }}
+              onSubmit={() => undefined}
+              submitOnEnter={false}
               disabled={busy}
               placeholder="Type an anime title…"
               ariaLabel="Poster anime title"
@@ -332,31 +344,19 @@ function PosterRound({
             id={`poster-${index}`}
             meta={round.meta}
             value={bonus}
-            onChange={setBonus}
+            onChange={(next) =>
+              update((current) => ({ ...current, bonus: next }))
+            }
             disabled={busy}
           />
 
-          {error ? (
-            <p
-              role="alert"
-              className="rounded-md border border-danger bg-danger-soft px-3 py-2 text-sm text-danger-ink"
-            >
-              {error}
-            </p>
-          ) : null}
-
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="submit"
-              disabled={busy}
-              className="button button-primary disabled:opacity-60"
-            >
-              {busy ? "Checking…" : "Lock in answer"}
-            </button>
-            <p className="text-sm text-muted">
-              One answer per round. Blank fields score 0.
-            </p>
-          </div>
+          <RoundActions
+            busy={busy}
+            notice={notice}
+            onSubmit={submit}
+            hasAnswer={Boolean(title.trim())}
+            note="One answer per round. Any season of the show counts."
+          />
         </div>
       </div>
     </form>

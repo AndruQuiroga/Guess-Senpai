@@ -249,6 +249,8 @@ export function useRoundGame({
     playedCount,
     finished: playedCount === roundCount,
     legacyFinished,
+    /** The puzzle `records` belong to; part of each round's React key. */
+    puzzleKey: loadedKey.current,
   };
 }
 

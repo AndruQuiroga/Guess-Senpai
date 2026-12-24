@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:8000";
 
@@ -22,6 +22,19 @@ interface Options {
 interface TitleSuggestionResponse {
   results?: TitleSuggestion[];
 }
+
+interface SettledSearch {
+  key: string | null;
+  suggestions: TitleSuggestion[];
+  error: string | null;
+}
+
+const NO_SUGGESTIONS: TitleSuggestion[] = [];
+const NOT_SEARCHED: SettledSearch = {
+  key: null,
+  suggestions: NO_SUGGESTIONS,
+  error: null,
+};
 
 /*
  * Session-wide cache of search results, shared by every guess field. Titles
@@ -62,46 +75,35 @@ export function useTitleSuggestions(
     minLength = 2,
   }: Options = {},
 ) {
-  const [suggestions, setSuggestions] = useState<TitleSuggestion[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const controllerRef = useRef<AbortController | null>(null);
-
   const normalizedQuery = useMemo(() => query.trim(), [query]);
+  const key = cacheKey(normalizedQuery, limit, source);
+  const searchable = normalizedQuery.length >= minLength;
+
+  /** The last answer, and the query it belongs to. */
+  const [settled, setSettled] = useState<SettledSearch>(NOT_SEARCHED);
+  const [loading, setLoading] = useState(false);
+  const [searchRequest, setSearchRequest] = useState(0);
+  const handledRequestRef = useRef(0);
+  const inFlightRef = useRef(false);
 
   useEffect(() => {
-    const key = cacheKey(normalizedQuery, limit, source);
-    const cached =
-      normalizedQuery.length >= minLength
-        ? suggestionCache.get(key)
-        : undefined;
-    if (cached) {
+    const cached = searchable ? suggestionCache.get(key) : undefined;
+    if (cached || !searchable) {
       // Cache hits skip the debounce entirely.
-      controllerRef.current?.abort();
-      controllerRef.current = null;
-      setError(null);
+      handledRequestRef.current = searchRequest;
       setLoading(false);
-      setSuggestions(cached);
+      setSettled({ key, suggestions: cached ?? NO_SUGGESTIONS, error: null });
       return;
     }
 
-    const handle = window.setTimeout(() => {
-      setError(null);
-
-      if (controllerRef.current) {
-        controllerRef.current.abort();
-        controllerRef.current = null;
-      }
-
-      if (normalizedQuery.length < minLength) {
-        setSuggestions([]);
-        setLoading(false);
-        return;
-      }
-
-      const controller = new AbortController();
-      controllerRef.current = controller;
+    const controller = new AbortController();
+    const search = () => {
+      inFlightRef.current = true;
       setLoading(true);
+      // A retry of a failed search is unanswered again until it returns.
+      setSettled((previous) =>
+        previous.key === key ? NOT_SEARCHED : previous,
+      );
 
       const searchParams = new URLSearchParams({
         q: normalizedQuery,
@@ -119,30 +121,58 @@ export function useTitleSuggestions(
           const payload = (await response.json()) as TitleSuggestionResponse;
           const results = Array.isArray(payload.results) ? payload.results : [];
           rememberSuggestions(key, results);
-          setSuggestions(results);
+          if (controller.signal.aborted) return;
+          inFlightRef.current = false;
           setLoading(false);
+          setSettled({ key, suggestions: results, error: null });
         })
         .catch((reason) => {
-          if (reason.name === "AbortError") return;
+          if (controller.signal.aborted) return;
           console.warn("Failed to fetch title suggestions", reason);
+          inFlightRef.current = false;
           setLoading(false);
-          setSuggestions([]);
-          setError(reason instanceof Error ? reason.message : "Unknown error");
+          setSettled({
+            key,
+            suggestions: NO_SUGGESTIONS,
+            error: reason instanceof Error ? reason.message : "Unknown error",
+          });
         });
-    }, debounceMs);
+    };
+
+    // An explicit request (Enter, or the submit button) skips the debounce.
+    const requested = handledRequestRef.current !== searchRequest;
+    handledRequestRef.current = searchRequest;
+    const handle = window.setTimeout(search, requested ? 0 : debounceMs);
 
     return () => {
       window.clearTimeout(handle);
-      if (controllerRef.current) {
-        controllerRef.current.abort();
-        controllerRef.current = null;
-      }
+      controller.abort();
+      inFlightRef.current = false;
+      setLoading(false);
     };
-  }, [debounceMs, limit, minLength, normalizedQuery, source]);
+  }, [
+    debounceMs,
+    key,
+    limit,
+    normalizedQuery,
+    searchable,
+    searchRequest,
+    source,
+  ]);
 
+  /** Search (or retry) the current text at once instead of waiting. */
+  const searchNow = useCallback(() => {
+    if (!inFlightRef.current) setSearchRequest((count) => count + 1);
+  }, []);
+
+  const answered = settled.key === key;
   return {
-    suggestions,
+    /** May still belong to the previous text while `pending`. */
+    suggestions: settled.suggestions,
     loading,
-    error,
+    error: answered ? settled.error : null,
+    /** The current text has not been answered yet: typing, or on its way. */
+    pending: searchable && !answered,
+    searchNow,
   };
 }
