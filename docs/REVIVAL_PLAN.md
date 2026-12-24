@@ -12,21 +12,19 @@ There were 3 accounts on 2026-12-23. Every production release needs the owner's 
 | -------------------------- | ------------------------------------------------------------ |
 | 1. Get the daily back      | Done, live since 2026-12-23                                  |
 | 2. Keep it running         | Live since 2026-12-24 (`3ac305a`); the checks below are open |
-| 3. Worth inviting friends  | Not started                                                  |
+| 3. Worth inviting friends  | Built on `claude/worth-inviting`, tested, not released       |
 | 4. Four-week trial         | Not started                                                  |
 | 5. Only if the trial works | Not started                                                  |
 
 ## Open in step 2
 
-- **Add the alert in Uptime Kuma** (`uptime.stache.lan`; the owner approved it).
-  HTTP monitor "GuessSenpai daily puzzle" on
-  `https://guesssenpai.mustache.network/api/health/daily`, every 60 s, 2 retries,
-  notification "Discord #alerts". Then check that a test alert arrives.
 - **See the first normal midnight publish:** the set for 2026-12-25 should have a
   `published_at` shortly after 00:00 UTC. Step 2 is done after seven days in a
   row without anyone stepping in.
 - **Try one real AniList sign-in** on the new version.
-- **Restore a GuessSenpai backup once** on a throwaway database.
+
+Done on 2026-12-24: the Uptime Kuma alert "GuessSenpai daily puzzle" (Discord
+#alerts; no test alert was sent) and a backup restored on a throwaway database.
 
 Later:
 
@@ -60,13 +58,35 @@ Later:
 - **Sign-in:** guests can bring that day's results into their account.
 
 Done when a full day has been played on a real iPhone and a real Android phone.
-Ask the owner first which Discord channel their friends actually read.
+
+### Releasing step 3
+
+1. In `stache-infra`, `stacks/inventory.yml`: the site check for `/games` expects
+   `<title>Games`, but that address now redirects to `/` and the check follows no
+   redirects. Replace it with `/how-to-play` containing `How to Play`, which both
+   versions answer. Otherwise the check fails after a good release.
+2. Merge to `main`, then `scripts/stache release guesssenpai --migrations-reviewed`.
+   Migration `202612240001` adds `daily_completions` and one column, nothing else.
+3. After it: finish a game signed in and see the streak, share a result, and open
+   a shared link in Discord to see the preview.
+
+Good to know:
+
+- Streaks start from the finished games already stored, credited when the API
+  starts. The old `streaks` table is no longer read.
+- After a rollback to `3ac305a`, a day already published with the new rules has no
+  guess limit or clues in Anidle there. Days finished meanwhile are credited when
+  the new version starts again.
+- The daily Discord post is off until the owner names the channel their friends
+  read and a webhook for it is stored as the secret `DISCORD_DAILY_WEBHOOK_URL`
+  (a new secret in `stacks/guesssenpai/stack.yml`).
 
 ## 4. Four-week trial
 
 Invite about five friends and ask them to sign in, because guest play can't be
 counted. Fix only what blocks play, and do cleanup in small releases: unused
-code, outdated packages, rate limits, security headers.
+code, outdated packages, rate limits, security headers. One piece of it: "Default
+puzzle difficulty" on the account page does nothing in games with a guess limit.
 
 - Continue if at least 3 friends play 4 or more days a week in weeks 3 and 4.
 - Stop and ask why if fewer than 2 do in week 4.
