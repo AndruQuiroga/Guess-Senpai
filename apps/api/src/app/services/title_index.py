@@ -6,13 +6,13 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Sequence
 
-from sqlalchemy import func, insert, select
+from sqlalchemy import and_, case, func, insert, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import MediaTitle, MediaTitleAlias
-from .anilist import Media
+from .anilist import Media, MediaTitlePair, Title
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +46,21 @@ def normalize_title(value: str | None) -> str:
     text = re.sub(r"[^0-9A-Za-z]+", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
     return text.casefold()
+
+
+def title_key(value: str | None) -> str:
+    """Spelling-insensitive key for deciding whether two titles are the same.
+
+    Ignores case, accents, punctuation and spacing ("Steins;Gate" is
+    "steinsgate") but, unlike `normalize_title`, keeps every script.
+    """
+    text = unicodedata.normalize("NFKD", value or "").casefold()
+    return "".join(ch for ch in text if ch.isalnum()) or " ".join(text.split())
+
+
+def display_title(title: Title) -> str | None:
+    """The one title an anime is listed under: English first, like the answers."""
+    return title.english or title.userPreferred or title.romaji or title.native
 
 
 def _determine_source(value: str, media: Media) -> str:
@@ -250,86 +265,131 @@ async def ingest_media(
     await upsert_aliases(session, media, aliases)
 
 
+async def ingest_missing(session: AsyncSession, items: Sequence[Media | MediaTitlePair]) -> None:
+    """Index the titles of anime the index does not know yet; known rows stay as they are."""
+    if not items:
+        return
+    ids = [item.id for item in items]
+    known = set((await session.scalars(select(MediaTitle.id).where(MediaTitle.id.in_(ids)))).all())
+    for item in items:
+        if item.id in known:
+            continue
+        known.add(item.id)
+        await ingest_media(session, item if isinstance(item, Media) else Media(id=item.id, title=item.title))
+
+
+# A popular anime has a dozen or more matching aliases, so read well past the
+# number of rows wanted before keeping one per anime.
+_ROWS_PER_RESULT = 25
+
+
+def _like(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def _is_lossy(query: str) -> bool:
+    """Whether `normalize_title` would drop letters, e.g. Japanese ones."""
+    return any(ch.isalnum() and not normalize_title(ch) for ch in query)
+
+
 async def search_titles(
     session: AsyncSession,
     query: str,
     limit: int = 8,
 ) -> list[TitleMatch]:
-    normalized_query = normalize_title(query)
+    """Anime with a title or alias matching `query`, one row each, best first.
+
+    Order: exact, starts with the query (whole words first), contains it at a
+    word start, contains every word in any order, contains it anywhere. Within
+    a group, real titles come before synonyms and short titles (usually the
+    first season) before long ones.
+    """
+    query = " ".join(query.split())
+    if not query:
+        return []
     results: dict[int, TitleMatch] = {}
 
-    if normalized_query:
-        stmt = (
-            select(MediaTitleAlias, MediaTitle)
-            .join(MediaTitle, MediaTitleAlias.media_id == MediaTitle.id)
-            .where(MediaTitleAlias.normalized_alias == normalized_query)
-            .order_by(MediaTitleAlias.priority.asc())
-            .limit(limit)
+    def add(canonical: MediaTitle, source: str, priority: int, is_exact: bool) -> None:
+        if canonical.id in results:
+            return
+        title = (
+            canonical.english_title
+            or canonical.user_preferred_title
+            or canonical.romaji_title
+            or canonical.canonical_title
         )
-        rows = await session.execute(stmt)
-        for alias_obj, canonical in rows.all():
-            results[alias_obj.media_id] = TitleMatch(
-                media_id=alias_obj.media_id,
-                title=alias_obj.alias,
-                normalized=alias_obj.normalized_alias,
-                source=alias_obj.source,
-                priority=alias_obj.priority,
-                is_exact=True,
+        results[canonical.id] = TitleMatch(
+            media_id=canonical.id,
+            title=title,
+            normalized=normalize_title(title),
+            source=source,
+            priority=priority,
+            is_exact=is_exact,
+        )
+
+    async def add_aliases(condition, rank) -> None:
+        rows = await session.execute(
+            select(MediaTitle, MediaTitleAlias.source, MediaTitleAlias.priority, rank.label("rank"))
+            .join(MediaTitleAlias, MediaTitleAlias.media_id == MediaTitle.id)
+            .where(condition)
+            .order_by(
+                rank,
+                case((MediaTitleAlias.priority < SOURCE_PRIORITY["synonym"], 0), else_=1),
+                func.length(MediaTitleAlias.alias),
+                MediaTitle.id,
             )
+            .limit(limit * _ROWS_PER_RESULT)
+        )
+        for canonical, source, priority, value in rows.all():
+            add(canonical, source, priority, value == 0)
+
+    normalized = normalize_title(query)
+    if normalized and not _is_lossy(query):
+        words = normalized.split()
+        column = MediaTitleAlias.normalized_alias
+        padded = literal(" ") + column
+        every_word = and_(*(padded.like(f"% {word}%") for word in words))
+        rank = case(
+            (column == normalized, 0),
+            (column.like(f"{normalized} %"), 1),
+            (column.like(f"{normalized}%"), 2),
+            (column.like(f"% {normalized}%"), 3),
+            (every_word, 4),
+            else_=5,
+        )
+        matches = or_(column.like(f"%{normalized}%"), every_word)
+        # ILIKE on the raw alias uses the trigram index on PostgreSQL. SQLite
+        # has none and scans, which its small databases can afford.
+        await add_aliases(
+            and_(*(MediaTitleAlias.alias.ilike(_like(word), escape="\\") for word in words), matches), rank
+        )
+        if len(results) < limit:
+            # Accented aliases ("Pokémon") only match in their normalized form.
+            # Runs separately: joining the two with OR would skip the index.
+            results.clear()  # everything found above is found again, in order
+            await add_aliases(matches, rank)
+    elif _is_lossy(query):
+        await add_aliases(MediaTitleAlias.alias.ilike(_like(query), escape="\\"), literal(5))
 
     if len(results) < limit:
-        pattern = f"%{query}%"
-        stmt = (
-            select(MediaTitleAlias, MediaTitle)
-            .join(MediaTitle, MediaTitleAlias.media_id == MediaTitle.id)
-            .where(MediaTitleAlias.alias.ilike(pattern))
-            .order_by(MediaTitleAlias.priority.asc(), func.length(MediaTitleAlias.alias))
-            .limit(limit * 3)
-        )
-        rows = await session.execute(stmt)
-        for alias_obj, canonical in rows.all():
-            if alias_obj.media_id in results:
-                continue
-            results[alias_obj.media_id] = TitleMatch(
-                media_id=alias_obj.media_id,
-                title=alias_obj.alias,
-                normalized=alias_obj.normalized_alias,
-                source=alias_obj.source,
-                priority=alias_obj.priority,
-                is_exact=alias_obj.normalized_alias == normalized_query,
-            )
-            if len(results) >= limit:
-                break
-
-    if len(results) < limit:
-        pattern = f"%{query}%"
-        stmt = (
+        # Titles in other scripts have no alias of their own.
+        pattern = _like(query)
+        rows = await session.scalars(
             select(MediaTitle)
-            .where(MediaTitle.canonical_title.ilike(pattern))
-            .order_by(func.length(MediaTitle.canonical_title))
+            .where(
+                or_(
+                    MediaTitle.canonical_title.ilike(pattern, escape="\\"),
+                    MediaTitle.native_title.ilike(pattern, escape="\\"),
+                )
+            )
+            .order_by(func.length(MediaTitle.canonical_title), MediaTitle.id)
             .limit(limit * 2)
         )
-        rows = await session.execute(stmt)
-        for canonical in rows.scalars():
-            if canonical.id in results:
-                continue
-            results[canonical.id] = TitleMatch(
-                media_id=canonical.id,
-                title=canonical.canonical_title,
-                normalized=canonical.normalized_title,
-                source="canonical",
-                priority=SOURCE_PRIORITY["canonical"],
-                is_exact=canonical.normalized_title == normalized_query,
-            )
-            if len(results) >= limit:
-                break
+        for canonical in rows:
+            exact = query.casefold() in {
+                (canonical.canonical_title or "").casefold(), (canonical.native_title or "").casefold()
+            }
+            add(canonical, "canonical", SOURCE_PRIORITY["canonical"], exact)
 
-    ordered = sorted(
-        results.values(),
-        key=lambda item: (
-            0 if item.is_exact else 1,
-            item.priority,
-            len(item.title),
-        ),
-    )
-    return ordered[:limit]
+    return list(results.values())[:limit]

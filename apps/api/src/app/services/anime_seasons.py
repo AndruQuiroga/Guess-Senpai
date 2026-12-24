@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Sequence
+from typing import Any, Iterable, Sequence
 
 from .anilist import Media
 
@@ -110,11 +110,106 @@ def series_titles(
     family = groups.get(media.id, {media.id})
     titles = [title for item in pool if item.id in family for title in media_titles(item)]
     titles.extend(media_titles(media))
+    return _with_series_names(titles)
+
+
+def without_season(title: str) -> str:
+    """`title` without an explicit "Season 2" / "2nd Season" and what follows."""
+    match = _SEASON.search(title)
+    return title[:match.start()].strip(" :,-") if match else title
+
+
+def _with_series_names(titles: Sequence[str]) -> list[str]:
+    result = list(titles)
     # Explicit numbering may be present even when the prequel is outside the pool.
-    for title in list(titles):
+    for title in titles:
         match = _SEASON.search(title) or _ROMAN.search(title)
         if match:
             base = title[:match.start()].strip(" :,-")
             if base:
-                titles.append(base)
-    return list(dict.fromkeys(titles))
+                result.append(base)
+    return list(dict.fromkeys(result))
+
+
+# How one anime relates to another within a franchise. CHARACTER and OTHER
+# (cameos, crossover shorts) are left out: they join unrelated shows.
+_LINKS = {
+    "PREQUEL": ("series", "series"),
+    "SEQUEL": ("series", "series"),
+    "ALTERNATIVE": ("alternative", "alternative"),
+    "PARENT": ("parent", "child"),
+    "SIDE_STORY": ("child", "parent"),
+    "SUMMARY": ("child", "parent"),
+    "SPIN_OFF": ("child", "parent"),
+}
+
+
+class SeriesCatalog:
+    """Titles and relations of many anime, for "is this the same show?" checks.
+
+    Takes raw AniList records, so a large ranking needs no model validation.
+    """
+
+    def __init__(self, records: Iterable[dict[str, Any]] = ()) -> None:
+        self._titles: dict[int, list[str]] = {}
+        self._synonyms: dict[int, list[str]] = {}
+        self._links: dict[int, set[tuple[str, int]]] = {}
+        for record in records:
+            self._add(record)
+
+    def _add(self, record: dict[str, Any]) -> None:
+        media_id = int(record["id"])
+        self._titles.setdefault(media_id, []).extend(
+            value for value in (record.get("title") or {}).values() if value
+        )
+        self._synonyms[media_id] = [value for value in record.get("synonyms") or [] if value]
+        for edge in (record.get("relations") or {}).get("edges") or []:
+            node = edge.get("node") or {}
+            kinds = _LINKS.get(edge.get("relationType") or "")
+            if kinds is None or node.get("type") != "ANIME" or not node.get("id"):
+                continue
+            other = int(node["id"])
+            self._links.setdefault(media_id, set()).add((kinds[0], other))
+            self._links.setdefault(other, set()).add((kinds[1], media_id))
+            romaji = (node.get("title") or {}).get("romaji")
+            if romaji:
+                self._titles.setdefault(other, []).append(romaji)
+
+    def franchise(self, media: Media, *related: Media) -> tuple[set[int], list[str]]:
+        """Ids and accepted titles of every known entry of `media`'s franchise.
+
+        `related` adds what is known about anime outside the catalog. The walk
+        goes up to the main series and then down to its side entries, never up
+        again, so a crossover film does not merge the two shows it joins.
+        """
+        extra = SeriesCatalog(
+            item.model_dump(include={"id", "title", "synonyms", "relations"}) for item in (media, *related)
+        )
+        sources = (self, extra)
+
+        def linked(ids: set[int], *kinds: str) -> set[int]:
+            return {
+                other
+                for source in sources
+                for media_id in ids
+                for kind, other in source._links.get(media_id, ())
+                if kind in kinds
+            }
+
+        def seasons(ids: set[int]) -> set[int]:
+            found, fresh = set(ids), set(ids)
+            while fresh:
+                fresh = linked(fresh, "series") - found
+                found |= fresh
+            return found
+
+        main = seasons({media.id})
+        main = seasons(main | linked(main, "parent", "alternative"))
+        family = seasons(main | linked(main, "child", "alternative"))
+        titles = [
+            title for source in sources for media_id in family for title in source._titles.get(media_id, ())
+        ]
+        synonyms = [
+            title for source in sources for media_id in family for title in source._synonyms.get(media_id, ())
+        ]
+        return family, list(dict.fromkeys(_with_series_names(titles) + synonyms))

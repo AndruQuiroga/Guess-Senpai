@@ -56,10 +56,11 @@ async def test_search_titles_prefers_index(monkeypatch: pytest.MonkeyPatch) -> N
         called_remote = True
         return []
 
-    monkeypatch.setattr(anidle_evaluator, "search_media", fake_search_media)
+    monkeypatch.setattr(puzzles_router, "search_media", fake_search_media)
 
     request = Request(scope={"type": "http", "headers": [], "app": None})
-    response = await puzzles_router.search_titles(request, q="Indexed", limit=5)
+    # A full list needs nothing from AniList (test_fair_answers covers short ones).
+    response = await puzzles_router.search_titles(request, q="Indexed", limit=1)
 
     assert response.results
     assert response.results[0].id == media.id

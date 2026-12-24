@@ -10,6 +10,7 @@ import logging
 import math
 import random
 import re
+import time as time_module
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from typing import AbstractSet, Any, List, Optional, Sequence, Tuple
@@ -109,7 +110,16 @@ CHARACTERS_PER_ROUND = 4
 # "4": harder poster zoom and effects (spotlight replaces black and white),
 # creditless opening videos and a window clear of the title card. Sets from
 # "3" and earlier are regenerated wholesale by the backfill.
-CURRENT_RULES_VERSION = "4"
+# "5": Anidle answers are well-known first seasons and its clues come sooner
+# (Anidle rules "3"). The rounds did not change, so "4" sets are not legacy:
+# they were played as they are and nothing but an explicit reseed replaces them.
+CURRENT_RULES_VERSION = "5"
+LEGACY_RULES_VERSIONS = frozenset({"1", "2", "3"})
+
+# Anidle's own rules. "2" had several guess budgets while it was current; all
+# its sets are served with the last one, whatever the defaults are now.
+ANIDLE_RULES_VERSION = "3"
+ANIDLE_V2_RULES = AnidleRules(version="2", max_attempts=20, hint_after_incorrect=[10, 13, 16])
 
 # Popularity ranking depth in AniList pages (50 each, its maximum): the top
 # 1000 anime. A day uses ~25 anime, so the pool is deep enough for weeks of
@@ -323,7 +333,7 @@ def _build_anidle(media: Media) -> AnidleGame:
     )
     return AnidleGame(
         spec=[RoundSpec(difficulty=1, hints=["synopsis"])],
-        answer=_choose_answer(media), hints=hints, rules=AnidleRules(),
+        answer=_choose_answer(media), hints=hints, rules=AnidleRules(version=ANIDLE_RULES_VERSION),
     )
 
 
@@ -1040,6 +1050,14 @@ def _missing_media_cache_key(media_id: int) -> str:
 MISSING_MEDIA_TTL_SECONDS = 3_600
 
 
+def _popular_cache_key(fetched_on: date) -> str:
+    return f"anilist:popular:v3:{fetched_on.isoformat()}"
+
+
+def _is_complete_pool(raw_media: Sequence[Any]) -> bool:
+    return len(raw_media) >= POPULAR_POOL_PAGES * anilist.MAX_PER_PAGE
+
+
 async def _load_popular_pool(day: date, cache: CacheBackend, settings: Settings) -> List[Media]:
     """The popularity ranking, as full details records, fetched once per UTC day.
 
@@ -1048,8 +1066,7 @@ async def _load_popular_pool(day: date, cache: CacheBackend, settings: Settings)
     v3: pool items carry every details field, and each is also stored under
     its media details key so building a set needs no per-anime lookups.
     """
-    fetched_on = datetime.now(timezone.utc).date()
-    cache_key = f"anilist:popular:v3:{fetched_on.isoformat()}"
+    cache_key = _popular_cache_key(datetime.now(timezone.utc).date())
     ttl = settings.anilist_cache_ttl_seconds
 
     raw_media = await cache.get(cache_key)
@@ -1063,9 +1080,50 @@ async def _load_popular_pool(day: date, cache: CacheBackend, settings: Settings)
         raw_media = [m.model_dump(mode="json") for m in media]
         for item in raw_media:
             await cache.set(_media_cache_key(item["id"]), item, ttl)
-        complete = len(raw_media) >= POPULAR_POOL_PAGES * anilist.MAX_PER_PAGE
+        complete = _is_complete_pool(raw_media)
         await cache.set(cache_key, raw_media, ttl if complete else min(ttl, SHORT_POOL_TTL_SECONDS))
+        await _index_pool_titles(media)
     return [Media.model_validate(item) for item in raw_media]
+
+
+async def _index_pool_titles(media_items: Sequence[Media]) -> None:
+    """Make the whole ranking searchable, so title searches rarely need AniList."""
+    async with get_session_factory()() as session:
+        try:
+            await title_index.ingest_missing(session, media_items)
+            await session.commit()
+        except Exception:  # search still works from AniList; the day must not fail
+            await session.rollback()
+            logger.exception("Could not index the titles of the popular pool")
+
+
+_series_catalog: Optional[Tuple[CacheBackend, str, float, anime_seasons.SeriesCatalog]] = None
+
+
+async def load_series_catalog(cache: CacheBackend) -> anime_seasons.SeriesCatalog:
+    """Relations and titles of the cached popular pool; never asks AniList.
+
+    Kept in memory, because the pool is far too large to read for every guess.
+    Falls back to yesterday's pool, then to an empty catalog.
+    """
+    global _series_catalog
+    today = datetime.now(timezone.utc).date()
+    for day in (today, today - timedelta(days=1)):
+        key = _popular_cache_key(day)
+        kept = _series_catalog
+        if kept and kept[0] is cache and kept[1] == key and time_module.monotonic() < kept[2]:
+            return kept[3]
+        try:
+            raw_media = await cache.get(key)
+        except Exception as exc:  # a cache outage must not block a guess
+            logger.debug("Unable to read the popular pool: %s", exc)
+            break
+        if raw_media:
+            catalog = anime_seasons.SeriesCatalog(raw_media)
+            lifetime = math.inf if _is_complete_pool(raw_media) else SHORT_POOL_TTL_SECONDS
+            _series_catalog = (cache, key, time_module.monotonic() + lifetime, catalog)
+            return catalog
+    return anime_seasons.SeriesCatalog()
 
 
 async def _prefetch_media_details(
@@ -1280,6 +1338,24 @@ def _popularity_tiers(ranking: Sequence[Media]) -> dict[int, set[int]]:
     return tiers
 
 
+def _anidle_answer_pool(
+    pool: Sequence[Media], ranking: Sequence[Media], avoid_ids: AbstractSet[int] = frozenset()
+) -> List[Media]:
+    """Well-known first seasons: the Easy and Medium shares of the non-sequels.
+
+    A small pool widens to lesser-known first seasons before one in
+    `avoid_ids` (used on nearby days) comes back, and to sequels only when
+    there is nothing else.
+    """
+    first_seasons = [media for media in pool if not _is_sequel(media)]
+    tiers = _popularity_tiers([media for media in ranking if not _is_sequel(media)])
+    known = [media for media in first_seasons if media.id in tiers[1] | tiers[2]]
+    for candidates in (known, first_seasons):
+        if any(media.id not in avoid_ids for media in candidates):
+            return candidates
+    return known or first_seasons or list(pool)
+
+
 def _tier_candidates(
     pool: Sequence[Media],
     tiers: dict[int, set[int]],
@@ -1441,7 +1517,9 @@ async def _assemble_daily_puzzle(
     for media_id in avoid_media_ids:
         avoid.update(family_ids(media_id))
 
-    anidle_candidate = _choose_media_from_pool(base_seed, "anidle", pool, selected_ids, avoid_ids=avoid)
+    anidle_candidate = _choose_media_from_pool(
+        base_seed, "anidle", _anidle_answer_pool(pool, popular_pool, avoid), selected_ids, avoid_ids=avoid
+    )
     anidle_media = await _load_media_details(anidle_candidate.id, cache, settings)
     selected_ids.update(family_ids(anidle_media.id))
     if anidle_media.id not in recorded_ids:
@@ -1788,7 +1866,7 @@ async def publish_daily_puzzle(
 
     Used for today by the daily publisher and `get_daily_puzzle`, and for past days by the archive
     backfill (`python -m app.puzzles.backfill`). A current-format set is never
-    replaced. With `replace_legacy`, a set stored under an older rules version
+    replaced. With `replace_legacy`, a set from LEGACY_RULES_VERSIONS
     is regenerated in the current format (an explicit, operator-run upgrade).
     With `reseed`, the day is regenerated whatever its version, seeded by the
     date plus that salt so it draws different anime.
@@ -1803,7 +1881,7 @@ async def publish_daily_puzzle(
     async with session_factory() as session:
         published = await session.get(DailyPuzzleSet, day)
         if published is not None and not reseed and (
-            not replace_legacy or published.rules_version == CURRENT_RULES_VERSION
+            not replace_legacy or published.rules_version not in LEGACY_RULES_VERSIONS
         ):
             return _daily_response(published)
         replacing = published is not None
@@ -1835,7 +1913,7 @@ async def publish_daily_puzzle(
     async with session_factory() as session:
         if replacing:
             row = await session.get(DailyPuzzleSet, day)
-            if row is not None and (reseed or row.rules_version != CURRENT_RULES_VERSION):
+            if row is not None and (reseed or row.rules_version in LEGACY_RULES_VERSIONS):
                 row.reset_at = reset_at
                 row.rules_version = CURRENT_RULES_VERSION
                 row.content = content
@@ -1945,9 +2023,7 @@ def _daily_response(row: DailyPuzzleSet) -> DailyPuzzleResponse:
         "available_modes": modes,
         "mode_puzzle_ids": {mode: f"{puzzle_id}:{mode}:v{row.rules_version}" for mode in modes},
     })
-    # The guess budget and hint cadence are tuning, not puzzle content: serve
-    # the current values even for sets published under older defaults.
     anidle = response.games.anidle.puzzle
     if anidle.rules is not None and anidle.rules.version == "2":
-        anidle.rules = AnidleRules()
+        anidle.rules = ANIDLE_V2_RULES.model_copy(deep=True)
     return response

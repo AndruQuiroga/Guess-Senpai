@@ -296,9 +296,9 @@ def test_anidle_new_rules_and_legacy_payload_are_distinct() -> None:
 
     generated = engine._build_anidle(make_media(889, "Finite Daily"))
     assert generated.rules is not None
-    assert generated.rules.version == "2"
+    assert generated.rules.version == "3"
     assert generated.rules.max_attempts == 20
-    assert generated.rules.hint_after_incorrect == [10, 13, 16]
+    assert generated.rules.hint_after_incorrect == [3, 6, 9]
     assert len(generated.spec) == 1
     legacy_json = generated.model_dump(mode="json", exclude={"rules"})
     legacy_json["spec"] = [spec.model_dump() for spec in engine.ANIDLE_ROUNDS]
@@ -595,6 +595,25 @@ async def test_daily_rounds_use_a_different_anime_per_difficulty(monkeypatch: py
     every_round.extend(r.mediaId for r in modified)
     assert len(every_round) == 25
     assert len(every_round) == len(set(every_round))
+
+
+def test_anidle_answers_are_well_known_first_seasons() -> None:
+    ranking = [_media_with_character(i, f"M{i}", popularity=1000 - i) for i in range(20)]
+    for media in ranking[::2]:
+        media.relations = {"edges": [{"relationType": "PREQUEL"}]}
+
+    def ids(avoid=frozenset(), pool=ranking):
+        return {media.id for media in engine._anidle_answer_pool(pool, pool, avoid)}
+
+    # The better-known half of the ten first seasons.
+    assert ids() == {1, 3, 5, 7, 9}
+    assert ids({1, 3}) == {1, 3, 5, 7, 9}
+    # All of them used this week: lesser-known first seasons, never a sequel.
+    assert ids({1, 3, 5, 7, 9}) == {1, 3, 5, 7, 9, 11, 13, 15, 17, 19}
+    # Nothing fresh at all: a well-known one comes back.
+    assert ids(set(range(20))) == {1, 3, 5, 7, 9}
+    # Only sequels: still an answer.
+    assert ids(pool=ranking[::2]) == set(range(0, 20, 2))
 
 
 def test_sequels_are_detected_from_relations() -> None:

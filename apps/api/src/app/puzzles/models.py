@@ -42,11 +42,13 @@ class AnidleHints(BaseModel):
 
 
 class AnidleRules(BaseModel):
-    version: str = "2"
+    """Defaults are for new games; sets published as "2" are pinned by the engine."""
+
+    version: str = "3"
     max_attempts: int = 20
     # Wrong-guess counts at which another hint becomes available. Players
     # choose whether to reveal it; nothing is shown automatically.
-    hint_after_incorrect: List[int] = Field(default_factory=lambda: [10, 13, 16])
+    hint_after_incorrect: List[int] = Field(default_factory=lambda: [3, 6, 9])
 
 
 class AnidleGame(BaseModel):
@@ -212,7 +214,7 @@ class AnidlePracticeResponse(BaseModel):
     """A throwaway Unlimited Anidle game. Never published or stored server side."""
 
     practice_id: str
-    rules_version: str = "2"
+    rules_version: str = "3"
     # "popular" (shared popularity pool) or "list" (the player's AniList list).
     source: str = "popular"
     anidle: AnidlePuzzleBundle

@@ -59,17 +59,17 @@ def practice_pool(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_practice_returns_v2_game_from_the_pool_without_publishing(practice_pool):
+async def test_practice_returns_v3_game_from_the_pool_without_publishing(practice_pool):
     response = await get_practice(exclude=None)
 
     assert response.practice_id.startswith("practice:")
-    assert response.rules_version == "2"
+    assert response.rules_version == "3"
     bundle = response.anidle
     assert bundle.mediaId in {media.id for media in practice_pool}
     assert bundle.puzzle.rules is not None
-    assert bundle.puzzle.rules.version == "2"
+    assert bundle.puzzle.rules.version == "3"
     assert bundle.puzzle.rules.max_attempts == 20
-    assert bundle.puzzle.rules.hint_after_incorrect == [10, 13, 16]
+    assert bundle.puzzle.rules.hint_after_incorrect == [3, 6, 9]
     assert bundle.puzzle.answer
     async with get_session_factory()() as session:
         assert (await session.scalars(select(DailyPuzzleSet))).all() == []
@@ -92,6 +92,16 @@ async def test_practice_avoids_excluded_ids_and_falls_back_when_all_excluded(pra
     everyone = [media.id for media in practice_pool]
     response = await get_practice(exclude=everyone)
     assert response.anidle.mediaId in everyone
+
+
+@pytest.mark.asyncio
+async def test_popular_practice_draws_from_the_daily_answer_pool(practice_pool):
+    for rank, media in enumerate(practice_pool):
+        media.popularity = 1000 - rank
+    practice_pool[0].relations = {"edges": [{"relationType": "PREQUEL"}]}
+    expected = {media.id for media in engine._anidle_answer_pool(practice_pool, practice_pool)}
+    assert expected == {practice_pool[i].id for i in (1, 2, 3)}
+    assert {(await get_practice()).anidle.mediaId for _ in range(30)} <= expected
 
 
 @pytest.mark.asyncio
@@ -358,7 +368,7 @@ async def test_unpublished_availability_reset_at_is_utc():
 
 
 @pytest.mark.asyncio
-async def test_published_sets_serve_current_anidle_rules(local_generation):  # noqa: F811
+async def test_version_two_anidle_is_always_served_with_its_final_rules(local_generation):  # noqa: F811
     day = datetime.now(timezone.utc).date()
     await engine.get_daily_puzzle(day)
     async with get_session_factory()() as session:

@@ -36,6 +36,47 @@ def normalize_name(value: str | None) -> str:
     return text.casefold()
 
 
+# Words that say nothing about which character is meant.
+_GENERIC_NAME_TOKENS = frozenset(
+    "san kun chan sama dono tan senpai sempai sensei shi mr mrs ms miss sir lord lady dr doctor "
+    "professor prof captain general king queen prince princess master saint st jr sr "
+    "the of and no de da di du la le el van von der den del ii iii iv".split()
+)
+
+
+def _name_tokens(value: str) -> list[str]:
+    """Lower-case words of a name without accents or punctuation, in any script."""
+    text = unicodedata.normalize("NFKD", value).casefold()
+    text = "".join(ch for ch in text if not unicodedata.combining(ch) and ch not in "'’`")
+    return "".join(ch if ch.isalnum() else " " for ch in text).split()
+
+
+def name_matches(guess: str, names: Iterable[str | None]) -> bool:
+    """Whether `guess` names the character known by any of `names`.
+
+    The full name counts in any word order, and so does part of it, such as
+    the given or the family name alone. A part must hold at least one real
+    name: initials, honorifics and particles never count by themselves, unless
+    they are the character's whole name ("L").
+    """
+    guessed = _name_tokens(guess)
+    if not guessed:
+        return False
+    for name in names:
+        tokens = _name_tokens(name or "")
+        if not tokens:
+            continue
+        if sorted(tokens) == sorted(guessed) or "".join(tokens) == "".join(guessed):
+            return True
+        # "Edward-san" is Edward; "Dr. Stone" stays as it is when that is the name.
+        words = {token for token in guessed if token in tokens or token not in _GENERIC_NAME_TOKENS}
+        if words <= set(tokens) and any(
+            len(token) > 1 and token not in _GENERIC_NAME_TOKENS for token in words
+        ):
+            return True
+    return False
+
+
 @dataclass(frozen=True)
 class CharacterMatch:
     character_id: int

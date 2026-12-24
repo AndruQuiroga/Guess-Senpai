@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import deque
 from datetime import date, datetime, timedelta, timezone
-from time import perf_counter
-from typing import List, Optional
+from time import monotonic, perf_counter
+from typing import Deque, List, Optional, Sequence
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query, Request, Response
@@ -16,7 +17,7 @@ from ..core.config import settings
 from ..core.database import get_session_factory
 from ..services.poster_modified import Modification
 from ..puzzles import engine as puzzle_engine
-from ..puzzles.engine import UserContext, _choose_answer, _title_variants, get_daily_puzzle
+from ..puzzles.engine import UserContext, _choose_answer, get_daily_puzzle
 from ..puzzles.models import (
     AnidlePracticeResponse,
     DailyProgressPayload,
@@ -26,7 +27,7 @@ from ..puzzles.models import (
     StreakPayload,
     UtcDatetime,
 )
-from ..services import anidle_practice, character_index, title_index
+from ..services import anidle_practice, anime_seasons, character_index, title_index
 from ..services.cache import get_cache
 from ..services.progress import (
     load_daily_progress,
@@ -36,7 +37,14 @@ from ..services.progress import (
 )
 from ..services.session import SessionData, get_session_manager
 from ..services.streak import load_streak
-from ..services.anilist import AniListError, AniListListUnavailable, Media, MediaTitlePair, search_media
+from ..services.anilist import (
+    AniListError,
+    AniListListUnavailable,
+    Media,
+    MediaTitlePair,
+    rate_limit_patience,
+    search_media,
+)
 from ..services.anidle_evaluator import (
     AnidleEvaluationService,
     AnidleGuessEvaluationPayload,
@@ -348,9 +356,6 @@ async def verify_guess(payload: GuessVerificationPayload) -> GuessVerificationRe
     except Exception as exc:  # pragma: no cover - defensive catch for upstream failures
         raise HTTPException(status_code=404, detail="Media not found") from exc
 
-    def _normalize(value: str) -> str:
-        return " ".join(value.split()).casefold()
-
     normalized_target_season = _normalize_season_label(getattr(media, "season", None))
     target_season_year = getattr(media, "seasonYear", None)
     if target_season_year is None:
@@ -372,10 +377,6 @@ async def verify_guess(payload: GuessVerificationPayload) -> GuessVerificationRe
         else:
             season_year_match = None
 
-    variants = _title_variants(media)
-    normalized_guess = _normalize(guess)
-    normalized_variants = {_normalize(variant) for variant in variants if variant}
-
     guess_media = None
     if payload.guess_media_id:
         try:
@@ -385,28 +386,23 @@ async def verify_guess(payload: GuessVerificationPayload) -> GuessVerificationRe
         except Exception:  # pragma: no cover - fallback to text matching
             guess_media = None
 
-    match = None
-    anime_match = False
-    if guess_media is not None:
-        guess_variants = _title_variants(guess_media)
-        for variant in guess_variants:
-            if variant and _normalize(variant) in normalized_variants:
-                match = variant
-                anime_match = True
-                break
-        if guess_media.id == media.id and match is None:
-            match = _choose_answer(media)
-            anime_match = True
-
-    if match is None:
-        for variant in variants:
-            if variant and _normalize(variant) == normalized_guess:
-                match = variant
-                anime_match = True
-                break
-
-    if match is not None:
-        anime_match = True
+    # Any season or entry of the show counts, picked from the list or typed.
+    catalog = await puzzle_engine.load_series_catalog(cache)
+    family, family_titles = catalog.franchise(media, *([guess_media] if guess_media else []))
+    accepted = {title_index.title_key(title): title for title in reversed(family_titles)}
+    match: Optional[str] = None
+    if guess_media is not None and guess_media.id in family:
+        match = _choose_answer(guess_media)
+    elif payload.guess_media_id in family:
+        match = guess or _choose_answer(media)
+    else:
+        candidates = [guess, anime_seasons.without_season(guess)]
+        if guess_media is not None:
+            candidates.extend(anime_seasons.media_titles(guess_media))
+        match = next(
+            (accepted[key] for key in map(title_index.title_key, candidates) if key and key in accepted), None
+        )
+    anime_match = match is not None
 
     character_match: Optional[bool] = None
     resolved_character: Optional[str] = None
@@ -440,43 +436,16 @@ async def verify_guess(payload: GuessVerificationPayload) -> GuessVerificationRe
                 or None
             )
 
-            matched = False
-            evaluated = False
-
-            if payload.guess_character_id is not None:
-                evaluated = True
-                if payload.guess_character_id == resolved_character_id:
-                    matched = True
-
-            normalized_targets: set[str] = set()
-            base_names = [
+            names = [
                 target_edge.node.name.full,
                 target_edge.node.name.userPreferred,
                 target_edge.node.name.native,
             ]
-
-            alias_values: list[str] = []
-            if character_guess:
-                session_factory = get_session_factory()
-                async with session_factory() as session:
-                    alias_values = await character_index.load_character_aliases(
-                        session, resolved_character_id
-                    )
-            for value in base_names + alias_values:
-                normalized = character_index.normalize_name(value)
-                if normalized:
-                    normalized_targets.add(normalized)
-
-            if character_guess:
-                normalized_character_guess = character_index.normalize_name(
-                    character_guess
-                )
-                if normalized_character_guess:
-                    evaluated = True
-                    if normalized_character_guess in normalized_targets:
-                        matched = True
-
-            character_match = matched if evaluated else None
+            character_match = payload.guess_character_id == resolved_character_id
+            if not character_match and character_guess:
+                async with get_session_factory()() as session:
+                    names += await character_index.load_character_aliases(session, resolved_character_id)
+                character_match = character_index.name_matches(character_guess, names)
         else:
             character_match = None
 
@@ -603,46 +572,88 @@ async def search_titles(
     search_term = q.strip()
     if not search_term:
         return TitleSuggestionResponse(results=[])
-    session_factory = get_session_factory()
-    async with session_factory() as session:
-        index_results = await title_index.search_titles(session, search_term, limit=limit)
+    async with get_session_factory()() as session:
+        local = await title_index.search_titles(session, search_term, limit=limit)
+    if len(local) >= limit:
+        return _title_suggestions(local, [], limit)
 
-    if index_results:
-        return TitleSuggestionResponse(
-            results=[TitleSuggestion(id=item.media_id, title=item.title) for item in index_results]
-        )
-
-    # Index miss: ask AniList once per term, then serve the cached answer
-    # (including "no results") so repeat searches never leave the server.
+    # A short list may be missing seasons the index has never seen, so AniList
+    # is asked too: once per term, then its cached answer (including "no
+    # results") is used for a day.
     cache = await get_cache(settings.redis_url)
     search_key = puzzle_engine._search_cache_key(search_term, limit)
     cached_pairs = await cache.get(search_key)
     if isinstance(cached_pairs, list):
-        remote_results = [MediaTitlePair.model_validate(item) for item in cached_pairs]
+        return _title_suggestions(local, [MediaTitlePair.model_validate(item) for item in cached_pairs], limit)
+
+    if local:
+        # Optional: the player already has something to pick, so this may
+        # neither make them wait nor use up the requests other calls need.
+        if not _may_top_up(search_term):
+            return _title_suggestions(local, [], limit)
+        try:
+            with rate_limit_patience(0.0):
+                async with asyncio.timeout(_TOP_UP_TIMEOUT_SECONDS):
+                    remote = await search_media(search_term, limit=limit)
+        except (AniListError, httpx.HTTPError, TimeoutError):
+            logger.debug("Showing only indexed titles for %r", search_term)
+            return _title_suggestions(local, [], limit)
     else:
-        remote_results = await search_media(search_term, limit=limit)
-        await cache.set(
-            search_key,
-            [pair.model_dump(mode="json") for pair in remote_results],
-            settings.anilist_cache_ttl_seconds,
-        )
-        await _warm_title_index([pair.id for pair in remote_results], cache)
+        remote = await search_media(search_term, limit=limit)
+    await cache.set(
+        search_key, [pair.model_dump(mode="json") for pair in remote], settings.anilist_cache_ttl_seconds
+    )
+    if local:
+        await _index_search_hits(remote)
+    else:
+        await _warm_title_index([pair.id for pair in remote], cache)
 
-        async with session_factory() as session:
-            refreshed = await title_index.search_titles(session, search_term, limit=limit)
-        if refreshed:
-            return TitleSuggestionResponse(
-                results=[TitleSuggestion(id=item.media_id, title=item.title) for item in refreshed]
-            )
+    async with get_session_factory()() as session:
+        local = await title_index.search_titles(session, search_term, limit=limit)
+    return _title_suggestions(local, remote, limit)
 
-    # AniList matched on something the index cannot (abbreviations, synonyms),
-    # so return its own titles rather than nothing.
-    suggestions: List[TitleSuggestion] = []
-    for pair in remote_results[:limit]:
-        title = pair.title.userPreferred or pair.title.english or pair.title.romaji
+
+# Topping up a partial list: at most this many AniList searches a minute (its
+# limit is 30 when degraded, 90 otherwise), for terms long enough to mean something.
+_TOP_UPS_PER_MINUTE = 10
+_TOP_UP_TIMEOUT_SECONDS = 3.0
+_top_ups: Deque[float] = deque()
+
+
+def _may_top_up(term: str) -> bool:
+    if len(term) < (3 if term.isascii() else 2):
+        return False
+    now = monotonic()
+    while _top_ups and _top_ups[0] <= now - 60.0:
+        _top_ups.popleft()
+    if len(_top_ups) >= _TOP_UPS_PER_MINUTE:
+        return False
+    _top_ups.append(now)
+    return True
+
+
+def _title_suggestions(
+    local: Sequence[title_index.TitleMatch], remote: Sequence[MediaTitlePair], limit: int
+) -> TitleSuggestionResponse:
+    """Indexed hits first, then what only AniList matched (abbreviations, typos)."""
+    rows = {item.media_id: item.title for item in local}
+    for pair in remote:
+        title = title_index.display_title(pair.title)
         if title:
-            suggestions.append(TitleSuggestion(id=pair.id, title=title))
-    return TitleSuggestionResponse(results=suggestions)
+            rows.setdefault(pair.id, title)
+    return TitleSuggestionResponse(
+        results=[TitleSuggestion(id=media_id, title=title) for media_id, title in list(rows.items())[:limit]]
+    )
+
+
+async def _index_search_hits(pairs: Sequence[MediaTitlePair]) -> None:
+    async with get_session_factory()() as session:
+        try:
+            await title_index.ingest_missing(session, pairs)
+            await session.commit()
+        except Exception:  # the hits are still returned from AniList's answer
+            await session.rollback()
+            logger.exception("Could not index search hits")
 
 
 _WARM_CONCURRENCY = 4

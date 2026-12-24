@@ -41,7 +41,7 @@ async def missing_days(
     """Days to (re)publish, oldest first.
 
     Past days without a set; with `include_legacy`, also any day in the
-    window (today included) whose set uses an older rules version.
+    window (today included) whose set predates the current round format.
     """
     today = today or datetime.now(timezone.utc).date()
     wanted = [today - timedelta(days=offset) for offset in range(days, 0, -1)]
@@ -55,7 +55,7 @@ async def missing_days(
             if row is None:
                 if day < today:
                     result.append(day)
-            elif include_legacy and row.rules_version != engine.CURRENT_RULES_VERSION:
+            elif include_legacy and row.rules_version in engine.LEGACY_RULES_VERSIONS:
                 result.append(day)
     return result
 

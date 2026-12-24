@@ -58,10 +58,10 @@ async def build_practice_game(
     *,
     user: Optional[puzzle_engine.UserContext] = None,
 ) -> AnidlePracticeResponse:
-    """Build a fresh Anidle (rules v2) from the same builders the daily uses.
+    """Build a fresh Anidle (rules v3) from the same builders the daily uses.
 
-    Without ``user`` the answer comes from the popular pool; with it, from the
-    anime on that player's AniList list. Never touches ``DailyPuzzleSet``,
+    Without ``user`` the answer comes from the same well-known first seasons as
+    the daily; with it, from the anime on that player's AniList list. Never touches ``DailyPuzzleSet``,
     progress, streaks or the recent-media history.
     """
     cache = await puzzle_engine._get_cache()
@@ -72,12 +72,12 @@ async def build_practice_game(
     else:
         day = datetime.now(timezone.utc).date()
         popular = await puzzle_engine._load_popular_pool(day, cache, settings)
-        pool = puzzle_engine._build_candidate_pool(popular, None, None)
+        pool = puzzle_engine._anidle_answer_pool(popular, popular)
     candidate = pick_practice_media(pool, list(excluded_ids or [])[:MAX_EXCLUDED_IDS])
     media = await puzzle_engine._load_media_details(candidate.id, cache, settings)
     return AnidlePracticeResponse(
         practice_id=new_practice_id(),
-        rules_version="2",
+        rules_version=puzzle_engine.ANIDLE_RULES_VERSION,
         source="list" if user is not None else "popular",
         anidle=AnidlePuzzleBundle(
             mediaId=media.id,
