@@ -10,6 +10,7 @@ import { GameUnavailable } from "../../../components/GameUnavailable";
 import { PuzzleProgressProvider } from "../../../hooks/usePuzzleProgress";
 
 import { DailyRolloverNotice } from "../../../components/DailyRolloverNotice";
+import { ArchiveDayNote } from "../../../components/ArchiveDayNote";
 
 export const dynamic = "force-dynamic";
 
@@ -88,6 +89,7 @@ export default async function PuzzleGamePage({
       )}
 
       {data && !isArchiveDay ? <DailyRolloverNotice date={data.date} /> : null}
+      {data && isArchiveDay ? <ArchiveDayNote date={data.date} /> : null}
       {isTodayMissing ? (
         <GameNotReady />
       ) : (
