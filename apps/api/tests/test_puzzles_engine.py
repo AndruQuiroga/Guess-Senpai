@@ -459,7 +459,7 @@ async def test_recent_media_records_all_selected(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(engine, "_get_recent_media", fake_get_recent_media)
 
     cache = DummyCache()
-    user = UserContext(user_id=9, username="tester", access_token="token")
+    user = UserContext(user_id=9, username="tester")
     result = await engine._assemble_daily_puzzle(
         day,
         user=user,

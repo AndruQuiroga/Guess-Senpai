@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 
-import SessionRefresher from "../components/SessionRefresher";
 import PrimaryNav from "../components/PrimaryNav";
 import ServiceWorkerRegistrar from "../components/ServiceWorkerRegistrar";
 import "../styles/globals.css";
@@ -61,7 +60,6 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark">
       <body className="min-h-screen antialiased selection:bg-signal selection:text-signal-ink">
-        <SessionRefresher />
         <ServiceWorkerRegistrar />
         <DailyAvailabilityProvider>
           <a href="#main-content" className="skip-link">

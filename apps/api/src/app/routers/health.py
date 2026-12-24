@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import text
 from redis.asyncio import Redis
 
 from ..core.config import settings
 from ..core.database import get_engine
+from ..services import daily_publisher
 
 
 router = APIRouter()
@@ -30,3 +33,16 @@ async def ready() -> dict:
     except Exception:
         raise HTTPException(status_code=503, detail="Service dependencies unavailable") from None
     return {"ok": True}
+
+
+@router.get("/daily", response_model=dict)
+async def daily() -> dict:
+    """For monitoring: fails once today's set is 30 minutes late. Builds nothing."""
+    now = datetime.now(timezone.utc)
+    try:
+        published = await daily_publisher.is_published(now.date())
+    except Exception:
+        raise HTTPException(status_code=503, detail="Service dependencies unavailable") from None
+    if not published and daily_publisher.is_overdue(now):
+        raise HTTPException(status_code=503, detail=f"No daily puzzle published for {now.date().isoformat()}")
+    return {"date": now.date().isoformat(), "published": published}

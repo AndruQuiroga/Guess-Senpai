@@ -199,7 +199,6 @@ WORD_PATTERN = re.compile(r"\w+(?:'\w+)?", re.UNICODE)
 class UserContext:
     user_id: int
     username: Optional[str]
-    access_token: str
 
 
 class PosterImageError(Exception):
@@ -1149,7 +1148,7 @@ async def _fetch_user_lists(cache: CacheBackend, user: UserContext) -> MediaList
     cache_key = f"anilist:user-lists:{user.user_id}"
 
     async def creator() -> dict:
-        lists = await anilist.fetch_user_media_lists(user.user_id, user.access_token)
+        lists = await anilist.fetch_user_media_lists(user.user_id)
         return lists.model_dump(mode="json")
 
     raw_lists = await cache.remember(cache_key, 3600, creator)
@@ -1724,15 +1723,24 @@ def _retry_after_seconds(error: Exception) -> int:
     return math.ceil(min(300.0, max(30.0, wait)))
 
 
+# Far longer than a cold build needs. Ends one that hangs, so that the next
+# attempt starts afresh instead of joining it.
+BUILD_LIMIT_SECONDS = 300.0
+
 _builds: dict[Tuple[date, bool], "asyncio.Task[DailyPuzzleResponse]"] = {}
 
 
-async def _publish_once(day: date, *, include_guess_opening: bool) -> DailyPuzzleResponse:
-    """Publish `day`, letting simultaneous visitors share one build."""
+async def publish_once(day: date, *, include_guess_opening: bool) -> DailyPuzzleResponse:
+    """Publish `day`; the daily publisher and simultaneous visitors share one build."""
+
+    async def build() -> DailyPuzzleResponse:
+        async with asyncio.timeout(BUILD_LIMIT_SECONDS):
+            return await publish_daily_puzzle(day, include_guess_opening=include_guess_opening)
+
     key = (day, include_guess_opening)
     task = _builds.get(key)
     if task is None or task.done() or task.get_loop() is not asyncio.get_running_loop():
-        task = asyncio.create_task(publish_daily_puzzle(day, include_guess_opening=include_guess_opening))
+        task = asyncio.create_task(build())
         _builds[key] = task
 
         def _forget(done: "asyncio.Task[DailyPuzzleResponse]") -> None:
@@ -1762,7 +1770,7 @@ async def get_daily_puzzle(
     if day < datetime.now(timezone.utc).date():
         raise LookupError(f"No published daily puzzle exists for {day.isoformat()}")
     try:
-        return await _publish_once(day, include_guess_opening=include_guess_opening)
+        return await publish_once(day, include_guess_opening=include_guess_opening)
     except Exception as exc:
         logger.exception("Could not publish the daily set for %s", day)
         raise DailyPuzzleUnavailable(_retry_after_seconds(exc)) from exc
@@ -1778,7 +1786,7 @@ async def publish_daily_puzzle(
 ) -> DailyPuzzleResponse:
     """Generate and store the set for `day` unless one is already published.
 
-    Used for today by `get_daily_puzzle` and for past days by the archive
+    Used for today by the daily publisher and `get_daily_puzzle`, and for past days by the archive
     backfill (`python -m app.puzzles.backfill`). A current-format set is never
     replaced. With `replace_legacy`, a set stored under an older rules version
     is regenerated in the current format (an explicit, operator-run upgrade).

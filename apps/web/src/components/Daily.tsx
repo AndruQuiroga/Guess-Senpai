@@ -30,6 +30,7 @@ import { projectStreakSnapshot } from "../utils/streak";
 import { PanelSection } from "./PanelSection";
 import SolutionReveal from "./SolutionReveal";
 import StreakWidget from "./StreakWidget";
+import { NOTIFICATIONS_ENABLED } from "../config/features";
 import NotificationOptInCard from "./NotificationOptInCard";
 import { ShareCardRequestPayload, ShareComposer } from "./ShareComposer";
 import { getGameOutcome } from "../utils/gameAction";
@@ -589,7 +590,7 @@ function DailyContent({ data }: { data: DailyPuzzleResponse }) {
           streak={streakInfo}
           className="h-full"
         />
-        <NotificationOptInCard />
+        {NOTIFICATIONS_ENABLED && <NotificationOptInCard />}
       </div>
 
       {allCompleted && solutions.length > 0 && (

@@ -389,8 +389,7 @@ class AnidleEvaluationService:
             results = [MediaTitlePair.model_validate(item) for item in cached_pairs]
         else:
             self._metrics["remote_search_calls"] += 1
-            token = self._user.access_token if self._user else None
-            results = await search_media(query, limit=limit, token=token)
+            results = await search_media(query, limit=limit)
             try:
                 await self._cache.set(
                     shared_key,

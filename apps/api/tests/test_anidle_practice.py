@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -13,7 +14,7 @@ from app.puzzles import engine
 from app.puzzles.models import DailyPuzzleResponse, ensure_utc
 from app.routers import puzzles as puzzles_router
 from app.routers.puzzles import AnidleGuessEvaluationPayload
-from app.services import anidle_evaluator, anidle_practice
+from app.services import anidle_evaluator, anidle_practice, anilist
 from app.services.anilist import (
     AniListError,
     CoverImage,
@@ -21,6 +22,7 @@ from app.services.anilist import (
     MediaListCollection,
     MediaListEntry,
 )
+from app.services.cache import InMemoryCache
 from test_daily_snapshots import local_generation  # noqa: F401  (fixture)
 from test_puzzles_engine import make_media
 
@@ -196,7 +198,7 @@ def list_collection(entries_by_status: dict[str, list]) -> MediaListCollection:
 
 @pytest.fixture
 def signed_in(monkeypatch):
-    user = engine.UserContext(user_id=42, username="senpai", access_token="token")
+    user = engine.UserContext(user_id=42, username="senpai")
 
     async def resolve(request):
         return user
@@ -287,6 +289,27 @@ async def test_unreadable_list_is_502(practice_pool, signed_in, monkeypatch):
     with pytest.raises(HTTPException) as failure:
         await get_practice(source="list")
     assert failure.value.status_code == 502
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status, expected", [(404, 403), (403, 403), (500, 502)])
+async def test_a_private_list_is_explained_and_an_outage_is_not_blamed_on_it(
+    practice_pool, signed_in, monkeypatch, status, expected
+):
+    async def answer(body, headers):
+        assert "Authorization" not in headers
+        return httpx.Response(status, json={}, request=httpx.Request("POST", "https://anilist.test"))
+
+    monkeypatch.setattr(anilist, "_send", answer)
+
+    async def cache():
+        return InMemoryCache()
+
+    monkeypatch.setattr(engine, "_get_cache", cache)
+    with pytest.raises(HTTPException) as failure:
+        await get_practice(source="list")
+    assert failure.value.status_code == expected
+    assert ("public AniList profile" in failure.value.detail) == (expected == 403)
 
 
 def test_practice_id_helper_prefix():

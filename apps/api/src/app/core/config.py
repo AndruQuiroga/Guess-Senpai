@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     animethemes_enabled: bool = Field(default=True, alias="ANIMETHEMES_ENABLED")
     guess_opening_pool_enabled: bool = Field(default=True, alias="GUESS_OPENING_POOL_ENABLED")
 
+    daily_publisher_enabled: bool = Field(default=True, alias="DAILY_PUBLISHER_ENABLED")
+    # Unfinished features, off until they are ready for players.
+    live_rooms_enabled: bool = Field(default=False, alias="LIVE_ROOMS_ENABLED")
+    notifications_enabled: bool = Field(default=False, alias="NOTIFICATIONS_ENABLED")
+
     session_secret: str = Field(default="dev-insecure-session-secret", alias="SESSION_SECRET")
     session_cookie_secure: bool = Field(default=False, alias="SESSION_COOKIE_SECURE")
 

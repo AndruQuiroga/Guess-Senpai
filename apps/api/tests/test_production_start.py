@@ -63,6 +63,27 @@ def test_migrates_then_tolerates_a_newer_schema(database_url, caplog):
     assert _version(database_url) == "209901010001_from_a_newer_release"
 
 
+def test_logins_stored_during_a_rollback_are_erased(database_url):
+    production.migrate()
+
+    async def run(statement):
+        db = create_async_engine(database_url)
+        try:
+            async with db.begin() as connection:
+                result = await connection.execute(text(statement))
+                return result.one() if result.returns_rows else None
+        finally:
+            await db.dispose()
+
+    # The older release writes logins, and the migration will not run again.
+    asyncio.run(run("DELETE FROM users WHERE id = 6"))
+    asyncio.run(run("INSERT INTO users (id, username, access_token, refresh_token) VALUES (6, 'kept', 'LOGIN', 'REFRESH')"))
+    production.migrate()
+    asyncio.run(production.erase_stored_logins())
+    row = asyncio.run(run("SELECT username, access_token, refresh_token FROM users WHERE id = 6"))
+    assert tuple(row) == ("kept", "", None)
+
+
 @pytest.mark.parametrize("database_url", ["sqlite"], indirect=True)
 def test_other_migration_failures_still_stop_the_start(database_url, monkeypatch):
     def broken(*args, **kwargs):

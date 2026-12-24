@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .core.config import settings
 from .core.database import register_database
 from .routers import auth, health, live, notifications, profile, puzzles
-
+from .services.daily_publisher import register_publisher_shutdown, register_publisher_startup
 
 
 def create_app() -> FastAPI:
@@ -34,12 +34,18 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router, prefix="/health", tags=["health"])
     app.include_router(puzzles.router, prefix="/puzzles", tags=["puzzles"])
-    app.include_router(notifications.router, prefix="/notifications", tags=["notifications"])
+    if settings.notifications_enabled:
+        app.include_router(notifications.router, prefix="/notifications", tags=["notifications"])
     app.include_router(profile.router, prefix="/profile", tags=["profile"])
-    app.include_router(live.router, prefix="/live", tags=["live"])
+    if settings.live_rooms_enabled:
+        app.include_router(live.router, prefix="/live", tags=["live"])
     app.include_router(auth.router)
 
+    # Hooks run in this order: the publisher stops before the database closes,
+    # and starts once the database is ready.
+    register_publisher_shutdown(app)
     register_database(app)
+    register_publisher_startup(app)
 
     return app
 
@@ -47,5 +53,5 @@ def create_app() -> FastAPI:
 app = create_app()
 
 
-# Daily publication is lazy. Upstream metadata/media work must not block startup
-# or prevent health checks and unrelated routes from becoming available.
+# The publisher runs in the background: upstream metadata/media work must not
+# block startup, health checks or unrelated routes.

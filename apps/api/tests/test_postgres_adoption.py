@@ -120,6 +120,9 @@ def test_legacy_create_all_adoption_preserves_schema_and_data(monkeypatch):
             # is intentional. Never invent a sequence for external identities.
             if (name, column) != ("users", "id"):
                 assert after[name]["defaults"][column] == value
+    # Stored AniList logins are erased; everything else is untouched.
+    for user in rows_before["users"]:
+        user["access_token"] = ""
     for name, rows in rows_before.items():
         assert rows_after[name] == rows, name
         for field in ("columns", "pk", "fk", "unique"):

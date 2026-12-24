@@ -9,9 +9,12 @@ import subprocess
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
+from redis.asyncio import Redis
+from sqlalchemy import text
 
 from .config import settings
 from .database import _ping_database, get_engine
+from ..services.session import SESSION_PREFIX
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +65,47 @@ def migrate() -> None:
     subprocess.run(["alembic", "upgrade", "head"], check=True)
 
 
+async def erase_stored_logins() -> None:
+    """Erase AniList logins an older release stored.
+
+    The migration did this once, but after a rollback the older release stores
+    them again and the migration does not run a second time.
+    """
+    engine = get_engine()
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "UPDATE users SET access_token = '', refresh_token = NULL, refresh_token_expires_at = NULL"
+                    " WHERE access_token <> '' OR refresh_token IS NOT NULL"
+                )
+            )
+    finally:
+        await engine.dispose()
+
+
+async def clear_session_cache() -> None:
+    """Empty the session cache, so nothing an older release left there is trusted.
+
+    Its entries hold AniList logins, and it may have signed players out without
+    this release's entries noticing. Players stay signed in: a session missing
+    from the cache is read from the database.
+    """
+    if not settings.redis_url:
+        return
+    client = Redis.from_url(settings.redis_url, socket_connect_timeout=5, socket_timeout=5)
+    try:
+        keys = [key async for key in client.scan_iter(match=f"{SESSION_PREFIX}*", count=500)]
+        if keys:
+            await client.delete(*keys)
+            # The append-only file keeps deleted values until it is rewritten.
+            await client.bgrewriteaof()
+    except Exception:
+        logger.warning("Could not empty the session cache", exc_info=True)
+    finally:
+        await client.aclose()
+
+
 if __name__ == "__main__":
     if not settings.session_cookie_secure:
         raise RuntimeError("Production requires SESSION_COOKIE_SECURE=true")
@@ -69,5 +113,7 @@ if __name__ == "__main__":
         raise RuntimeError("Production requires a generated session secret")
     asyncio.run(wait_for_database())
     migrate()
+    asyncio.run(erase_stored_logins())
+    asyncio.run(clear_session_cache())
     # OAuth callback query strings contain one-time credentials.
     os.execvp("uvicorn", ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"])

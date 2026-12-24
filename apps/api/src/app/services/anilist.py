@@ -25,6 +25,10 @@ class AniListError(RuntimeError):
     """Raised when AniList returns an error payload."""
 
 
+class AniListListUnavailable(AniListError):
+    """AniList will not show this player's lists: a private or deleted profile."""
+
+
 class Title(BaseModel):
     romaji: Optional[str] = None
     english: Optional[str] = None
@@ -140,7 +144,6 @@ class TokenResponse(BaseModel):
     token_type: str
     access_token: str
     expires_in: int
-    refresh_token: Optional[str] = None
 
 
 VIEWER_QUERY = """
@@ -917,8 +920,14 @@ async def fetch_media_bulk(media_ids: Sequence[int]) -> List[Media]:
     return [found[media_id] for media_id in media_ids if media_id in found]
 
 
-async def fetch_user_media_lists(user_id: int, token: str) -> MediaListCollection:
-    data = await gql_request(USER_LISTS_QUERY, {"userId": user_id}, token=token)
+async def fetch_user_media_lists(user_id: int) -> MediaListCollection:
+    """The player's public anime lists. AniList refuses private profiles."""
+    try:
+        data = await gql_request(USER_LISTS_QUERY, {"userId": user_id})
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code in {403, 404}:
+            raise AniListListUnavailable("AniList does not show this player's lists") from exc
+        raise
     return MediaListCollection.model_validate(data["MediaListCollection"])
 
 
@@ -944,24 +953,6 @@ async def exchange_code_for_token(
         "client_secret": client_secret,
         "redirect_uri": redirect_uri,
         "code": code,
-    }
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        response = await client.post(f"{ANILIST_AUTH_BASE}/token", json=payload)
-        response.raise_for_status()
-        return TokenResponse.model_validate(response.json())
-
-
-async def refresh_access_token(
-    *,
-    refresh_token: str,
-    client_id: str,
-    client_secret: str,
-) -> TokenResponse:
-    payload = {
-        "grant_type": "refresh_token",
-        "client_id": client_id,
-        "client_secret": client_secret,
-        "refresh_token": refresh_token,
     }
     async with httpx.AsyncClient(timeout=20.0) as client:
         response = await client.post(f"{ANILIST_AUTH_BASE}/token", json=payload)

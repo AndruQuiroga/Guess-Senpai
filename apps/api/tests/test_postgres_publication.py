@@ -54,7 +54,7 @@ def test_fresh_postgres_migrations_and_concurrent_publication(monkeypatch, local
             assert all(item.model_dump() == responses[0].model_dump() for item in responses)
             async with factory() as session:
                 assert len((await session.scalars(select(DailyPuzzleSet))).all()) == 1
-                session.add(User(id=99, access_token="test-only", access_token_expires_at=datetime.now(timezone.utc)))
+                session.add(User(id=99))
                 await session.commit()
             def update(mode):
                 return DailyProgressPayload(date=day, puzzle_id=f"daily:{day}", rules_version="1",

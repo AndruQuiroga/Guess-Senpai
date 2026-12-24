@@ -202,7 +202,7 @@ async def test_reseed_gives_the_day_a_new_identity_so_progress_resets(local_gene
     original = await engine.publish_daily_puzzle(today)
     assert original.puzzle_id == f"daily:{today.isoformat()}"
     async with get_session_factory()() as session:
-        session.add(User(id=77, username="player", access_token="t", access_token_expires_at=datetime.now(timezone.utc)))
+        session.add(User(id=77, username="player"))
         await session.commit()
     await merge_daily_progress(
         77,

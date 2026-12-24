@@ -93,7 +93,9 @@ async def get_cache(redis_url: str | None = None) -> CacheBackend:
     if _cache is not None:
         return _cache
     if redis_url:
-        redis_client = Redis.from_url(redis_url, decode_responses=True)
+        redis_client = Redis.from_url(
+            redis_url, decode_responses=True, socket_connect_timeout=5, socket_timeout=5
+        )
         _cache = RedisCache(redis_client)
     else:
         _cache = InMemoryCache()
