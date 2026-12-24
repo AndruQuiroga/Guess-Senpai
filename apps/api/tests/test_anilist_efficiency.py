@@ -263,7 +263,7 @@ async def test_evaluator_shares_the_search_cache_and_batches_candidates(
     for _ in range(2):  # two separate requests
         service = AnidleEvaluationService(cache=cache, session_factory=get_session_factory(), user=None)
         result = await service.evaluate_guess(payload)
-        assert result.matched
+        assert result.matched is False  # hits that are not the typed title are not charged
     # Target + all search hits in one batch; the second request is fully cached.
     assert fake_anilist.count("SearchMedia") == 1
     assert fake_anilist.count("MediaDetailsBatch") == 2

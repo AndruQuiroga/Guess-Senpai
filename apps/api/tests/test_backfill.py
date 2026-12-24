@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -93,6 +94,36 @@ async def test_republish_legacy_upgrades_old_sets_only(local_generation):  # noq
     assert again.model_dump() == current.model_dump()
     response = await engine.get_daily_puzzle(today)
     assert response.mode_puzzle_ids["anidle"].endswith(f":v{engine.CURRENT_RULES_VERSION}")
+
+
+@pytest.mark.asyncio
+async def test_version_four_sets_are_never_rebuilt(local_generation, monkeypatch):  # noqa: F811
+    today = datetime.now(timezone.utc).date()
+    await engine.publish_daily_puzzle(today)
+    rules = {"version": "2", "max_attempts": 20, "hint_after_incorrect": [10, 13, 16]}
+    async with get_session_factory()() as session:
+        row = await session.get(DailyPuzzleSet, today)
+        content = deepcopy(row.content)
+        content["games"]["anidle"]["puzzle"]["rules"] = rules
+        row.content = content
+        row.rules_version = "4"
+        await session.commit()
+
+    async def must_not_generate(*args, **kwargs):
+        raise AssertionError("A played set must stay as it is")
+
+    monkeypatch.setattr(engine, "_assemble_daily_puzzle", must_not_generate)
+    assert await backfill.missing_days(1, today=today, include_legacy=True) == [today - timedelta(days=1)]
+    visitor = await engine.get_daily_puzzle(today)
+    publisher = await engine.publish_once(today, include_guess_opening=True)
+    operator = await engine.publish_daily_puzzle(today, replace_legacy=True)
+    assert visitor == publisher == operator
+    assert visitor.rules_version == "4"
+    assert visitor.mode_puzzle_ids["anidle"].endswith(":v4")
+    assert visitor.games.anidle.puzzle.rules.model_dump() == rules
+    async with get_session_factory()() as session:
+        row = await session.get(DailyPuzzleSet, today)
+        assert (row.rules_version, row.content) == ("4", content)
 
 
 @pytest.mark.asyncio

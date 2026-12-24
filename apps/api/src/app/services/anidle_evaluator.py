@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from ..core.config import settings
 from ..puzzles import engine as puzzle_engine
 from ..puzzles.engine import Media, UserContext
-from ..services import title_index
+from ..services import anime_seasons, title_index
 from ..services.anilist import MediaTitlePair, search_media
 from ..services.cache import CacheBackend
 
@@ -77,10 +77,6 @@ def _cover_image_url(media: Media) -> Optional[str]:
     if not cover:
         return None
     return cover.large or cover.extraLarge or cover.medium
-
-
-def _normalize_text(value: str) -> str:
-    return " ".join(value.split()).casefold()
 
 
 def _dedupe_preserve_order(values: Iterable[str]) -> List[str]:
@@ -216,48 +212,8 @@ class AnidleEvaluationService:
         if payload.guess_media_id is not None:
             guess_media = await self._load_media_optional(payload.guess_media_id)
 
-        normalized_guess = _normalize_text(guess_value)
-
-        index_matches: List[title_index.TitleMatch] = []
         if guess_media is None:
-            index_matches = await self._search_title_matches(guess_value, limit=5)
-            await self._prefetch([match.media_id for match in index_matches])
-            best_candidate: Optional[Media] = None
-            for match in index_matches:
-                candidate = await self._load_media_optional(match.media_id)
-                if not candidate:
-                    continue
-                if best_candidate is None:
-                    best_candidate = candidate
-                variants = puzzle_engine._title_variants(candidate)
-                if any(
-                    variant and _normalize_text(variant) == normalized_guess
-                    for variant in variants
-                ):
-                    guess_media = candidate
-                    break
-            if guess_media is None and best_candidate is not None:
-                guess_media = best_candidate
-
-        if guess_media is None and not index_matches:
-            search_results = await self._search_remote_titles(guess_value, limit=5)
-            await self._prefetch([pair.id for pair in search_results])
-            best_candidate: Optional[Media] = None
-            for pair in search_results:
-                candidate = await self._load_media_optional(pair.id)
-                if not candidate:
-                    continue
-                if best_candidate is None:
-                    best_candidate = candidate
-                variants = puzzle_engine._title_variants(candidate)
-                if any(
-                    variant and _normalize_text(variant) == normalized_guess
-                    for variant in variants
-                ):
-                    guess_media = candidate
-                    break
-            if guess_media is None and best_candidate is not None:
-                guess_media = best_candidate
+            guess_media = await self._identify(guess_value, target_media)
 
         target_year = target_media.seasonYear or (target_media.startDate or {}).get("year")
         target_season = _format_enum_label(target_media.season)
@@ -271,13 +227,8 @@ class AnidleEvaluationService:
         target_format = _format_media_format(target_media.format)
 
         if guess_media is not None:
-            resolved_title = (
-                guess_media.title.userPreferred
-                or guess_media.title.english
-                or guess_media.title.romaji
-                or guess_media.title.native
-                or guess_value
-            )
+            # The same title the search list shows for it.
+            resolved_title = title_index.display_title(guess_media.title) or guess_value
             guess_year = guess_media.seasonYear or (guess_media.startDate or {}).get("year")
             guess_season = _format_enum_label(guess_media.season)
             guess_score = guess_media.averageScore
@@ -303,10 +254,7 @@ class AnidleEvaluationService:
             guess_episodes: Optional[int] = None
             guess_format: Optional[str] = None
             guess_cover: Optional[str] = None
-            correct = any(
-                variant and _normalize_text(variant) == normalized_guess
-                for variant in puzzle_engine._title_variants(target_media)
-            )
+            correct = False
 
         return AnidleGuessEvaluationResponse(
             title=resolved_title,
@@ -332,8 +280,39 @@ class AnidleEvaluationService:
                 [target_format] if target_format else [],
             ),
             cover_image=guess_cover,
-            matched=guess_media is not None or correct,
+            matched=guess_media is not None,
         )
+
+    async def _identify(self, guess: str, target: Media) -> Optional[Media]:
+        """The anime whose title or synonym `guess` is, or None.
+
+        A search hit alone is not enough: charging the player for whatever
+        came first would spend an attempt on a show they never named.
+        """
+        key = title_index.title_key(guess)
+
+        def pick(candidates: Iterable[Media]) -> Optional[Media]:
+            by_title: List[Media] = []
+            by_synonym: List[Media] = []
+            for media in candidates:
+                if any(title_index.title_key(title) == key for title in anime_seasons.media_titles(media)):
+                    by_title.append(media)
+                elif any(title_index.title_key(name) == key for name in media.synonyms):
+                    by_synonym.append(media)
+            return next(iter(by_title or by_synonym), None)
+
+        async def load(media_ids: List[int]) -> List[Media]:
+            await self._prefetch(media_ids)
+            loaded = [await self._load_media_optional(media_id) for media_id in media_ids]
+            return [media for media in loaded if media is not None]
+
+        matches = await self._search_title_matches(guess, limit=5)
+        # The answer goes first, so a title shared by two shows counts for it.
+        found = pick([target, *await load([match.media_id for match in matches])])
+        if found is None:
+            pairs = await self._search_remote_titles(guess, limit=5)
+            found = pick(await load([pair.id for pair in pairs]))
+        return found
 
     async def _prefetch(self, media_ids: List[int]) -> None:
         """Batch the uncached ids into one AniList request before per-id loads."""

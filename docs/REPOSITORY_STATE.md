@@ -395,6 +395,23 @@ version is regenerated in full. Deploy, then run
 and the archive window; progress against v3 sets is left behind with them.
 No production backfill was performed here.
 
+### Rules v5: fairer answers (2026-12-23)
+
+`CURRENT_RULES_VERSION` is "5". New Anidle answers are non-sequels from the Easy
+and Medium shares of the ranking, with Anidle rules "3" (20 guesses, clues after
+3, 6 and 9 misses); Unlimited draws from the same pool. Anidle "2" is pinned to
+20 and 10/13/16. "4" sets are not legacy: `--republish-legacy` only rebuilds
+"1" to "3" (`LEGACY_RULES_VERSIONS`).
+
+- **Search** lists each anime once, by its English title when it has one. A list
+  shorter than the limit is completed from AniList: once per term a day, at most
+  ten such searches a minute, and never waiting for the rate limit. The daily
+  ranking's titles are indexed when it is fetched.
+- **`/verify`** accepts any entry of the franchise (`SeriesCatalog`, built from the
+  cached ranking and kept in memory) and a character's given or family name.
+- **Anidle guesses** that name no known title return `matched: false`; the first
+  search hit is no longer assumed.
+
 ### Personal list practice (2026-10-14)
 
 Unlimited Anidle has a "Pick from" toggle: Popular anime (default) or My
