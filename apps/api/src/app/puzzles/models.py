@@ -643,6 +643,7 @@ class DailyProgressPayload(BaseModel):
 class StreakPayload(BaseModel):
     count: int = 0
     last_completed: Optional[date] = None
+    played_today: bool = False
 
 
 class ProgressHistoryEntry(BaseModel):

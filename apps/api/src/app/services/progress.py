@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from datetime import date
-from typing import Any, Dict, List
+from datetime import date, datetime, timezone
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy import text
 
@@ -12,15 +12,13 @@ from ..puzzles.models import (
     GameProgressPayload,
     ProgressAggregate,
     ProgressHistoryEntry,
-    StreakPayload,
 )
 from .progress_repository import (
     get_daily_progress as repo_get_daily_progress,
-    get_streak as repo_get_streak,
     list_daily_progress as repo_list_daily_progress,
     upsert_daily_progress as repo_upsert_daily_progress,
-    upsert_streak as repo_upsert_streak,
 )
+from .streak import record_completion
 
 
 def _deserialize_progress(raw: Any) -> Dict[str, GameProgressPayload]:
@@ -80,7 +78,7 @@ def _deserialize_progress(raw: Any) -> Dict[str, GameProgressPayload]:
 
 def _summarize_payload(payload: DailyProgressPayload) -> ProgressHistoryEntry:
     total = len(payload.progress)
-    completed = sum(1 for progress in payload.progress.values() if progress.completed)
+    completed = sum(1 for progress in payload.progress.values() if progress.is_finished)
     return ProgressHistoryEntry(date=payload.date, completed=completed, total=total)
 
 
@@ -107,7 +105,8 @@ def _progress_rank(value: GameProgressPayload) -> tuple[int, int, int, int, int]
             len(value.guesses) + sum(len(item.guesses) for item in rounds))
 
 
-async def _write_progress(user_id: int, payload: DailyProgressPayload, *, merge: bool) -> DailyProgressPayload:
+async def _write_progress(user_id: int, payload: DailyProgressPayload, *, merge: bool, now: Optional[datetime] = None) -> DailyProgressPayload:
+    now = now or datetime.now(timezone.utc)
     factory = get_session_factory()
     async with factory() as session:
         # Serialize read/merge/write, including the first insert. Lock is scoped
@@ -144,6 +143,9 @@ async def _write_progress(user_id: int, payload: DailyProgressPayload, *, merge:
                     serializable["_legacy_history"] = raw["_legacy_history"]
             result = payload.model_copy(update={"progress": merged})
         await repo_upsert_daily_progress(session, user_id, payload.date, serializable)
+        # Without a puzzle id this is legacy history, which never counts.
+        if payload.puzzle_id and any(value.is_finished for value in result.progress.values()):
+            await record_completion(session, user_id, payload.date, now)
         await session.commit()
         return result
 
@@ -152,34 +154,10 @@ async def store_daily_progress(user_id: int, payload: DailyProgressPayload) -> D
     return await _write_progress(user_id, payload, merge=False)
 
 
-async def merge_daily_progress(user_id: int, payload: DailyProgressPayload) -> DailyProgressPayload:
-    return await _write_progress(user_id, payload, merge=True)
-
-
-async def load_streak(user_id: int) -> StreakPayload:
-    session_factory = get_session_factory()
-    async with session_factory() as session:
-        try:
-            record = await repo_get_streak(session, user_id)
-            await session.commit()
-        except Exception:
-            await session.rollback()
-            raise
-    if record is None:
-        return StreakPayload()
-    return StreakPayload(count=record.count, last_completed=record.last_completed)
-
-
-async def store_streak(user_id: int, payload: StreakPayload) -> StreakPayload:
-    session_factory = get_session_factory()
-    async with session_factory() as session:
-        try:
-            await repo_upsert_streak(session, user_id, payload.count, payload.last_completed)
-            await session.commit()
-        except Exception:
-            await session.rollback()
-            raise
-    return payload
+async def merge_daily_progress(
+    user_id: int, payload: DailyProgressPayload, *, now: Optional[datetime] = None
+) -> DailyProgressPayload:
+    return await _write_progress(user_id, payload, merge=True, now=now)
 
 
 async def load_progress_history(user_id: int) -> List[ProgressHistoryEntry]:
@@ -188,7 +166,9 @@ async def load_progress_history(user_id: int) -> List[ProgressHistoryEntry]:
     session_factory = get_session_factory()
     async with session_factory() as session:
         try:
-            records = await repo_list_daily_progress(session, user_id, limit=limit, descending=True)
+            records = await repo_list_daily_progress(
+                session, user_id, until=datetime.now(timezone.utc).date(), limit=limit, descending=True
+            )
             await session.commit()
         except Exception:
             await session.rollback()
