@@ -14,6 +14,7 @@ from sqlalchemy import text
 
 from .config import settings
 from .database import _ping_database, get_engine
+from ..services.progress import credit_finished_days
 from ..services.session import SESSION_PREFIX
 
 logger = logging.getLogger(__name__)
@@ -84,6 +85,19 @@ async def erase_stored_logins() -> None:
         await engine.dispose()
 
 
+async def credit_streak_days() -> None:
+    """Count days finished under a release that did not record them yet."""
+    try:
+        credited = await credit_finished_days()
+        if credited:
+            logger.info("Credited %d finished day(s) to streaks", credited)
+    except Exception:
+        # Streaks are not worth keeping the site down for.
+        logger.warning("Could not credit finished days", exc_info=True)
+    finally:
+        await get_engine().dispose()
+
+
 async def clear_session_cache() -> None:
     """Empty the session cache, so nothing an older release left there is trusted.
 
@@ -114,6 +128,7 @@ if __name__ == "__main__":
     asyncio.run(wait_for_database())
     migrate()
     asyncio.run(erase_stored_logins())
+    asyncio.run(credit_streak_days())
     asyncio.run(clear_session_cache())
     # OAuth callback query strings contain one-time credentials.
     os.execvp("uvicorn", ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"])

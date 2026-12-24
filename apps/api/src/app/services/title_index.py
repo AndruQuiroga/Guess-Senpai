@@ -293,6 +293,40 @@ def _is_lossy(query: str) -> bool:
     return any(ch.isalnum() and not normalize_title(ch) for ch in query)
 
 
+async def _search_other_script(
+    session: AsyncSession, query: str, limit: int
+) -> list[tuple[MediaTitle, str, int, bool]]:
+    """Matches for a query in another script: exact titles first, then short ones.
+
+    A title in one script only ("進撃の巨人") has no alias of its own, while one
+    with Latin letters in it does, so both tables are read before choosing.
+    """
+    pattern = _like(query)
+    found: list[tuple[MediaTitle, str, str, int]] = []
+    aliases = await session.execute(
+        select(MediaTitle, MediaTitleAlias.alias, MediaTitleAlias.source, MediaTitleAlias.priority)
+        .join(MediaTitleAlias, MediaTitleAlias.media_id == MediaTitle.id)
+        .where(MediaTitleAlias.alias.ilike(pattern, escape="\\"))
+        .order_by(func.length(MediaTitleAlias.alias), MediaTitle.id)
+        .limit(limit * _ROWS_PER_RESULT)
+    )
+    found.extend((canonical, alias, source, priority) for canonical, alias, source, priority in aliases.all())
+    for column in (MediaTitle.native_title, MediaTitle.canonical_title):
+        titles = await session.scalars(
+            select(MediaTitle)
+            .where(column.ilike(pattern, escape="\\"))
+            .order_by(func.length(column), MediaTitle.id)
+            .limit(limit * 2)
+        )
+        found.extend(
+            (canonical, getattr(canonical, column.key), "canonical", SOURCE_PRIORITY["canonical"])
+            for canonical in titles
+        )
+    wanted = query.casefold()
+    found.sort(key=lambda item: (item[1].casefold() != wanted, len(item[1]), item[0].id))
+    return [(canonical, source, priority, text.casefold() == wanted) for canonical, text, source, priority in found]
+
+
 async def search_titles(
     session: AsyncSession,
     query: str,
@@ -345,8 +379,16 @@ async def search_titles(
             add(canonical, source, priority, value == 0)
 
     normalized = normalize_title(query)
-    if normalized and not _is_lossy(query):
+    lossy = _is_lossy(query)
+    if normalized and not lossy:
         words = normalized.split()
+        # The same title spaced or punctuated differently: "kon" is "K-ON!".
+        spaceless = normalized.replace(" ", "")
+        await add_aliases(
+            func.replace(MediaTitleAlias.normalized_alias, " ", "") == spaceless,
+            literal(0),
+        )
+        same_title = dict(results)
         column = MediaTitleAlias.normalized_alias
         padded = literal(" ") + column
         every_word = and_(*(padded.like(f"% {word}%") for word in words))
@@ -368,12 +410,13 @@ async def search_titles(
             # Accented aliases ("Pokémon") only match in their normalized form.
             # Runs separately: joining the two with OR would skip the index.
             results.clear()  # everything found above is found again, in order
+            results.update(same_title)
             await add_aliases(matches, rank)
-    elif _is_lossy(query):
-        await add_aliases(MediaTitleAlias.alias.ilike(_like(query), escape="\\"), literal(5))
+    elif lossy:
+        for match in await _search_other_script(session, query, limit):
+            add(*match)
 
-    if len(results) < limit:
-        # Titles in other scripts have no alias of their own.
+    if not lossy and len(results) < limit:
         pattern = _like(query)
         rows = await session.scalars(
             select(MediaTitle)

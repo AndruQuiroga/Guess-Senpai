@@ -67,6 +67,7 @@ export default function Anidle({
           onFieldSubmit={game.handleFieldSubmit}
           showPrompt={game.attemptsUsed === 0}
           error={game.errorMessage}
+          onUseTyped={game.submitAsTyped}
         />
       ) : null}
       {game.rules && !game.finished && game.attemptsUsed > 0 ? (

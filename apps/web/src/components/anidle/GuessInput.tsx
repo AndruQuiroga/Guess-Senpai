@@ -18,6 +18,8 @@ interface GuessInputProps {
   /** Shows the short "Enter a first guess to start" prompt above the field. */
   showPrompt?: boolean;
   error?: string | null;
+  /** Offers to send the typed text anyway, while title search is down. */
+  onUseTyped?: (() => void) | null;
 }
 
 export function GuessInput({
@@ -29,6 +31,7 @@ export function GuessInput({
   onFieldSubmit,
   showPrompt = false,
   error,
+  onUseTyped,
 }: GuessInputProps) {
   const wasSubmitting = useRef(false);
   useEffect(() => {
@@ -72,9 +75,18 @@ export function GuessInput({
       </form>
       <div aria-live="polite">
         {error ? (
-          <p className="rounded-md border border-danger bg-danger-soft px-3 py-2 text-sm text-danger-ink">
-            {error}
-          </p>
+          <div className="space-y-2 rounded-md border border-danger bg-danger-soft px-3 py-2 text-sm text-danger-ink">
+            <p>{error}</p>
+            {onUseTyped ? (
+              <button
+                type="button"
+                onClick={onUseTyped}
+                className="button border border-line-strong bg-panel text-paper hover:bg-hover"
+              >
+                Use it as typed
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
     </div>

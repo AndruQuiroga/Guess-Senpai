@@ -1324,6 +1324,18 @@ def _is_sequel(media: Media) -> bool:
     return any(isinstance(edge, dict) and edge.get("relationType") == "PREQUEL" for edge in edges)
 
 
+def _is_spin_off(media: Media) -> bool:
+    """True for side films, specials and OVAs: AniList links them to a parent anime."""
+    edges = (media.relations or {}).get("edges") or []
+    return any(
+        isinstance(edge, dict)
+        and edge.get("relationType") == "PARENT"
+        # Entries cached before the type was requested have none.
+        and ((edge.get("node") or {}).get("type") or "ANIME") == "ANIME"
+        for edge in edges
+    )
+
+
 def _popularity_tiers(ranking: Sequence[Media]) -> dict[int, set[int]]:
     """Split the popularity ranking by TIER_SHARES: 1 = most popular (Easy)."""
     ordered = sorted(ranking, key=lambda media: (-(media.popularity or 0), media.id))
@@ -1347,8 +1359,8 @@ def _anidle_answer_pool(
     `avoid_ids` (used on nearby days) comes back, and to sequels only when
     there is nothing else.
     """
-    first_seasons = [media for media in pool if not _is_sequel(media)]
-    tiers = _popularity_tiers([media for media in ranking if not _is_sequel(media)])
+    first_seasons = [media for media in pool if not _is_sequel(media) and not _is_spin_off(media)]
+    tiers = _popularity_tiers([media for media in ranking if not _is_sequel(media) and not _is_spin_off(media)])
     known = [media for media in first_seasons if media.id in tiers[1] | tiers[2]]
     for candidates in (known, first_seasons):
         if any(media.id not in avoid_ids for media in candidates):

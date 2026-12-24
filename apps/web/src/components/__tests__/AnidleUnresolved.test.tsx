@@ -86,11 +86,24 @@ describe("Anidle with an unresolved title", () => {
     expect(screen.queryByText("Pick a title from the list")).toBeNull();
   });
 
-  it.each([
-    { value: "Typed", resolved: false, searchUnavailable: true },
-    { value: "Picked", suggestionId: 4, resolved: true },
-  ])("submits $value", async (selection) => {
-    state.selection = selection;
+  it("asks before sending typed text while search is down", async () => {
+    state.selection = {
+      value: "Typed",
+      resolved: false,
+      searchUnavailable: true,
+    };
+    renderGame();
+    fireEvent.click(screen.getByRole("button", { name: "Submit Guess" }));
+    expect(evaluate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Use it as typed" }));
+    await waitFor(() => expect(evaluate).toHaveBeenCalledOnce());
+    expect(evaluate).toHaveBeenCalledWith(
+      expect.objectContaining({ guess: "Typed", guessMediaId: undefined }),
+    );
+  });
+
+  it("submits a picked title at once", async () => {
+    state.selection = { value: "Picked", suggestionId: 4, resolved: true };
     renderGame();
     fireEvent.click(screen.getByRole("button", { name: "press enter" }));
     await waitFor(() => expect(evaluate).toHaveBeenCalledOnce());

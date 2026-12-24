@@ -80,7 +80,8 @@ export async function fetchPracticeGame(
   exclude: number[] = [],
   source: PracticeSource = "popular",
 ): Promise<PracticeGame> {
-  const params = new URLSearchParams();
+  // The rules this page can play; without it the API answers as for old pages.
+  const params = new URLSearchParams({ rules: "3" });
   exclude.slice(0, RECENT_LIMIT).forEach((id) => {
     params.append("exclude", String(id));
   });

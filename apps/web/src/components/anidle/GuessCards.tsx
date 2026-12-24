@@ -68,7 +68,7 @@ function ListValues({
             aria-expanded={expanded}
             onClick={() => setExpanded((open) => !open)}
             // A 44px touch target that doesn't make the row any taller.
-            className="-my-3 inline-flex items-center"
+            className="-my-3 inline-flex min-h-11 items-center"
           >
             <span className="rounded border border-line-strong bg-panel-raised px-1.5 py-0.5 text-xs font-semibold leading-tight text-paper">
               {expanded ? "Show less" : `+${all.length - limit} more`}

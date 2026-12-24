@@ -18,6 +18,7 @@ import {
 import type { AnidleGame } from "../../types/puzzles";
 import { evaluateAnidleGuess } from "../../utils/evaluateAnidleGuess";
 import { getGameOutcome } from "../../utils/gameAction";
+import { SEARCH_DOWN_TEXT } from "../rounds/RoundActions";
 import type {
   TitleGuessFieldHandle,
   TitleGuessSelection,
@@ -97,6 +98,8 @@ export function useAnidleGame({
   const [hydrating, setHydrating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  /** Typed text waiting for "Use it as typed" while title search is down. */
+  const [typedGuess, setTypedGuess] = useState<string | null>(null);
   const [hydrationProgress, setHydrationProgress] = useState({
     completed: 0,
     total: 0,
@@ -146,6 +149,7 @@ export function useAnidleGame({
 
     setGuess("");
     setErrorMessage(null);
+    setTypedGuess(null);
     setHydrating(false);
     setHydrationProgress({ completed: 0, total: normalizedHistory.length });
     hydratedKeyRef.current = null;
@@ -281,6 +285,7 @@ export function useAnidleGame({
       }
 
       setErrorMessage(null);
+      setTypedGuess(null);
       setSubmitting(true);
       submissionLock.current = true;
 
@@ -364,9 +369,12 @@ export function useAnidleGame({
   const handleFieldSubmit = useCallback(
     (selection: TitleGuessSelection) => {
       if (finished || submitting) return;
-      // A half-typed title never spends a guess, unless search itself is down.
-      if (selection.resolved === false && !selection.searchUnavailable) {
-        setErrorMessage("Pick a title from the list");
+      // A half-typed title never spends a guess. While search itself is down
+      // it can be sent, but only once the player confirms it.
+      if (selection.resolved === false) {
+        const text = selection.searchUnavailable ? selection.value.trim() : "";
+        setTypedGuess(text || null);
+        setErrorMessage(text ? SEARCH_DOWN_TEXT : "Pick a title from the list");
         return;
       }
       void submitGuess(selection.value, selection.suggestionId);
@@ -374,9 +382,14 @@ export function useAnidleGame({
     [finished, submitGuess, submitting],
   );
 
+  const submitAsTyped = useCallback(() => {
+    if (typedGuess) void submitGuess(typedGuess);
+  }, [submitGuess, typedGuess]);
+
   const changeGuess = useCallback((value: string) => {
     setGuess(value);
     setErrorMessage(null);
+    setTypedGuess(null);
   }, []);
 
   const giveUp = useCallback(() => {
@@ -399,12 +412,12 @@ export function useAnidleGame({
     const handler = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key === "Backspace") {
         event.preventDefault();
-        setGuess("");
+        changeGuess("");
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, []);
+  }, [changeGuess]);
 
   return {
     rules,
@@ -418,6 +431,7 @@ export function useAnidleGame({
     outcome,
     finished,
     giveUp,
+    submitAsTyped: typedGuess ? submitAsTyped : null,
     hints,
     clues,
     clueCost,

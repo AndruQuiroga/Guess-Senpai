@@ -775,13 +775,22 @@ export function mergeProgress(
   preferRemoteOnTie = false,
 ): DailyProgress {
   const merged = { ...local };
-  const rank = (entry: GameProgress) => [
+  // Mirrored by `_progress_rank` in the API. `limit` is the larger budget of the
+  // two: a game that ended under an older, smaller one may be played on.
+  const rank = (entry: GameProgress, limit: number) => [
     Number(entry.completed),
-    Number(isGameFinished(entry)),
+    Number(
+      isGameFinished(
+        entry.attemptLimit ? { ...entry, attemptLimit: limit } : entry,
+      ),
+    ),
     entry.round,
     entry.rounds?.filter((round) => round.completed).length ?? 0,
     entry.guesses.length +
       (entry.rounds?.reduce((n, round) => n + round.guesses.length, 0) ?? 0),
+    // Bought clues cost points, so a copy without them must not win.
+    Math.max(entry.anidleHints?.length ?? 0, entry.hintsRevealed ?? 0) +
+      (entry.rounds?.reduce((n, round) => n + (round.hints ?? 0), 0) ?? 0),
   ];
   for (const [key, candidate] of Object.entries(remote)) {
     if (!candidate) continue;
@@ -791,8 +800,12 @@ export function mergeProgress(
       merged[game] = candidate;
       continue;
     }
-    const a = rank(current),
-      b = rank(candidate);
+    const limit = Math.max(
+      current.attemptLimit ?? 0,
+      candidate.attemptLimit ?? 0,
+    );
+    const a = rank(current, limit),
+      b = rank(candidate, limit);
     const difference = a.findIndex((value, index) => value !== b[index]);
     if (
       (difference >= 0 && b[difference] > a[difference]) ||

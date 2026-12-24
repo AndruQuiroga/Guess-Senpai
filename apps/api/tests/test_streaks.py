@@ -6,13 +6,13 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 
 from app.core.database import get_session_factory
-from app.db.models import DailyCompletion, DailyPuzzleSet, Streak, User
+from app.db.models import DailyCompletion, DailyProgress, DailyPuzzleSet, Streak, User
 from app.puzzles.models import DailyProgressPayload, StreakPayload, ensure_utc
 from app.routers import puzzles
-from app.services.progress import load_progress_history, merge_daily_progress, store_daily_progress
+from app.services.progress import credit_finished_days, load_daily_progress, load_progress_history, merge_daily_progress, store_daily_progress
 from app.services.streak import load_streak
 
 USER = 7
@@ -256,3 +256,48 @@ async def test_future_days_stay_out_of_archive_and_progress(signed_in: dict) -> 
         saved = (await client.get("/puzzles/progress", params=query, headers=signed_in)).json()
         assert saved["progress"] == {}
         assert saved["account_user_id"] == USER
+
+
+@pytest.mark.asyncio
+async def test_days_finished_under_a_release_without_completions_are_credited_once() -> None:
+    await _publish(*(_day(i) for i in range(4)))
+    await _play(_day(0))
+    await _play(_day(1), GAVE_UP)
+    await _play(_day(2), {"guesses": ["Naruto"]})
+    await _play(_day(3))
+    async with get_session_factory()() as session:
+        await session.execute(delete(DailyCompletion))
+        for i in range(4):
+            # The last day was only sent from the archive, long after its end.
+            await session.execute(
+                update(DailyProgress)
+                .where(DailyProgress.puzzle_date == _day(i))
+                .values(updated_at=_at(_day(i), 12 if i < 3 else 40))
+            )
+        await session.commit()
+    assert await credit_finished_days() == 2
+    assert [row.puzzle_date for row in await _completions()] == [_day(0), _day(1)]
+    assert await credit_finished_days() == 0
+
+
+def _anidle(guesses: int, limit: int, **extra) -> dict:
+    names = [f"g{i}" for i in range(guesses)]
+    return {
+        "anidle": {
+            "guesses": names,
+            "anidleHistory": [{"guess": name} for name in names],
+            "attemptLimit": limit,
+            **extra,
+        }
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_stale_copy_replaces_neither_clues_nor_guesses_past_an_old_budget() -> None:
+    await _publish(DAY)
+    for progress in (
+        _anidle(8, 8), _anidle(12, 20), _anidle(8, 8), _anidle(12, 20, anidleHints=["genres"]), _anidle(12, 20)
+    ):
+        await _play(DAY, progress=progress)
+    saved = (await load_daily_progress(USER, DAY)).progress["anidle"]
+    assert len(saved.guesses) == 12 and saved.anidle_hints == ["genres"]

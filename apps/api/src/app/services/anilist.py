@@ -296,7 +296,7 @@ query TopRated($page: Int!, $perPage: Int!) {
       coverImage { extraLarge large medium color }
       bannerImage
       isAdult
-      relations { edges { relationType } }
+      relations { edges { relationType node { type } } }
     }
   }
 }
@@ -340,7 +340,7 @@ query TopPopular($page: Int!, $perPage: Int!) {
       coverImage { extraLarge large medium color }
       bannerImage
       isAdult
-      relations { edges { relationType } }
+      relations { edges { relationType node { type } } }
     }
   }
 }
@@ -386,7 +386,7 @@ query SeasonalPopular($page: Int!, $perPage: Int!, $season: MediaSeason!, $seaso
       coverImage { extraLarge large medium color }
       bannerImage
       isAdult
-      relations { edges { relationType } }
+      relations { edges { relationType node { type } } }
     }
   }
 }

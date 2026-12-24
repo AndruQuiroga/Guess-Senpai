@@ -22,21 +22,22 @@ from ..puzzles.models import StreakPayload, ensure_utc
 COMPLETION_GRACE = timedelta(hours=12)
 
 
-async def record_completion(session: AsyncSession, user_id: int, day: date, now: datetime) -> None:
+async def record_completion(session: AsyncSession, user_id: int, day: date, now: datetime) -> bool:
     """Record that `user_id` finished a game of `day`, if `now` is still in time.
 
     Part of the caller's transaction. An existing row is left exactly as it is,
-    also when two requests arrive at once.
+    also when two requests arrive at once. Returns whether the day counts.
     """
     reset_at = await session.scalar(select(DailyPuzzleSet.reset_at).where(DailyPuzzleSet.puzzle_date == day))
     if reset_at is None or now >= ensure_utc(reset_at) + COMPLETION_GRACE:
-        return
+        return False
     insert = postgresql_insert if session.get_bind().dialect.name == "postgresql" else sqlite_insert
     await session.execute(
         insert(DailyCompletion)
         .values(user_id=user_id, puzzle_date=day, first_completed_at=now)
         .on_conflict_do_nothing(index_elements=[DailyCompletion.user_id, DailyCompletion.puzzle_date])
     )
+    return True
 
 
 async def load_streak(user_id: int, now: Optional[datetime] = None) -> StreakPayload:

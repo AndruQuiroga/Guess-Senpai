@@ -31,8 +31,8 @@ def blank_request() -> Request:
     return Request(scope={"type": "http", "headers": [], "app": None})
 
 
-async def get_practice(exclude=None, source="popular"):
-    return await puzzles_router.get_anidle_practice(blank_request(), exclude=exclude, source=source)
+async def get_practice(exclude=None, source="popular", **rules):
+    return await puzzles_router.get_anidle_practice(blank_request(), exclude=exclude, source=source, **rules)
 
 
 @pytest.fixture
@@ -60,7 +60,7 @@ def practice_pool(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_practice_returns_v3_game_from_the_pool_without_publishing(practice_pool):
-    response = await get_practice(exclude=None)
+    response = await get_practice(exclude=None, rules="3")
 
     assert response.practice_id.startswith("practice:")
     assert response.rules_version == "3"
@@ -73,6 +73,13 @@ async def test_practice_returns_v3_game_from_the_pool_without_publishing(practic
     assert bundle.puzzle.answer
     async with get_session_factory()() as session:
         assert (await session.scalars(select(DailyPuzzleSet))).all() == []
+
+
+@pytest.mark.asyncio
+async def test_pages_from_before_v3_get_the_same_rules_under_the_label_they_know(practice_pool):
+    response = await get_practice()
+    assert response.rules_version == response.anidle.puzzle.rules.version == "2"
+    assert response.anidle.puzzle.rules.hint_after_incorrect == [3, 6, 9]
 
 
 @pytest.mark.asyncio

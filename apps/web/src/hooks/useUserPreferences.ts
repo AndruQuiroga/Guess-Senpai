@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useAccount } from "./useAccount";
-import { createDefaultUserPreferences, type UserPreferences } from "../types/preferences";
+import {
+  createDefaultUserPreferences,
+  type UserPreferences,
+} from "../types/preferences";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:8000";
 
@@ -11,7 +14,9 @@ interface PreferencesResponse {
   difficulty_level?: unknown;
 }
 
-function mergePreferences(response: PreferencesResponse | null): UserPreferences {
+function mergePreferences(
+  response: PreferencesResponse | null,
+): UserPreferences {
   if (!response || typeof response !== "object") {
     return createDefaultUserPreferences();
   }
@@ -62,8 +67,7 @@ function clearRefreshTimer(): void {
 
 function isUnauthorizedLocked(authenticated: boolean): boolean {
   return (
-    unauthorizedAuthState !== null &&
-    unauthorizedAuthState === authenticated
+    unauthorizedAuthState !== null && unauthorizedAuthState === authenticated
   );
 }
 
@@ -196,49 +200,55 @@ export function useUserPreferences(options?: UseUserPreferencesOptions) {
     };
   }, [authenticated, refresh]);
 
-  const updateDifficulty = useCallback((level: number) => {
-    const roundedLevel = Math.round(level);
+  const updateDifficulty = useCallback(
+    (level: number) => {
+      const roundedLevel = Math.round(level);
 
-    setPreferences((previous) => ({
-      ...previous,
-      difficultyLevel: normalizeDifficultyLevel(roundedLevel),
-    }));
+      setPreferences((previous) => ({
+        ...previous,
+        difficultyLevel: normalizeDifficultyLevel(roundedLevel),
+      }));
 
-    if (!authenticated || isUnauthorizedLocked(authenticated)) {
-      return;
-    }
+      if (!authenticated || isUnauthorizedLocked(authenticated)) {
+        return;
+      }
 
-    const submit = async () => {
-      try {
-        const response = await fetch(`${API_BASE}/profile/preferences`, {
-          method: "PUT",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            difficulty_level: roundedLevel,
-          }),
-        });
+      const submit = async () => {
+        try {
+          const response = await fetch(`${API_BASE}/profile/preferences`, {
+            method: "PUT",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              difficulty_level: roundedLevel,
+            }),
+          });
 
-        if (response.status === 401) {
-          lockUnauthorized(authenticated);
-          setPreferences(createDefaultUserPreferences());
-          setError(null);
-          return;
-        }
+          if (response.status === 401) {
+            lockUnauthorized(authenticated);
+            setPreferences(createDefaultUserPreferences());
+            setError(null);
+            return;
+          }
 
-        if (!response.ok) {
+          if (!response.ok) {
+            console.warn(
+              "Failed to update difficulty preference on server",
+              response.statusText,
+            );
+          }
+        } catch (caught) {
           console.warn(
             "Failed to update difficulty preference on server",
-            response.statusText,
+            caught,
           );
         }
-      } catch (caught) {
-        console.warn("Failed to update difficulty preference on server", caught);
-      }
-    };
+      };
 
-    void submit();
-  }, [authenticated]);
+      void submit();
+    },
+    [authenticated],
+  );
 
   return {
     preferences,

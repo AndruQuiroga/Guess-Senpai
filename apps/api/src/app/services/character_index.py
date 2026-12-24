@@ -51,21 +51,50 @@ def _name_tokens(value: str) -> list[str]:
     return "".join(ch if ch.isalnum() else " " for ch in text).split()
 
 
+# Generic words that can still be somebody's first or last name ("Van Fanel").
+_NAME_LIKE_TOKENS = frozenset("king queen prince princess van von di de da la le el".split())
+
+# Long vowels are romanised in several ways: Gojou, Gojoh and Gojo are one name.
+# Applied in this order, here and in SQL.
+_LONG_VOWELS = (("ou", "o"), ("oo", "o"), ("oh", "o"), ("uu", "u"), ("aa", "a"), ("ii", "i"), ("ee", "e"))
+
+
+def fold_long_vowels(value: str) -> str:
+    for long, short in _LONG_VOWELS:
+        value = value.replace(long, short)
+    return value
+
+
+def _name_parts(value: str) -> list[str]:
+    """The names a full name is made of, hyphens closed up ("Jin-Woo" is "jinwoo")."""
+    parts = ("".join(_name_tokens(part)) for part in re.split(r"[\s・·=＝]+", value))
+    return [fold_long_vowels(part) for part in parts if part]
+
+
 def name_matches(guess: str, names: Iterable[str | None]) -> bool:
     """Whether `guess` names the character known by any of `names`.
 
     The full name counts in any word order, and so does part of it, such as
     the given or the family name alone. A part must hold at least one real
-    name: initials, honorifics and particles never count by themselves, unless
-    they are the character's whole name ("L").
+    name: middle initials, honorifics and particles never count by themselves,
+    unless they are the character's first, last or whole name ("L").
+    Long vowels may be written either way.
     """
-    guessed = _name_tokens(guess)
+    guessed = [fold_long_vowels(token) for token in _name_tokens(guess)]
     if not guessed:
         return False
+    guessed_parts = _name_parts(guess)
     for name in names:
-        tokens = _name_tokens(name or "")
+        tokens = [fold_long_vowels(token) for token in _name_tokens(name or "")]
         if not tokens:
             continue
+        parts = _name_parts(name or "")
+        if sorted(parts) == sorted(guessed_parts):
+            return True
+        if len(guessed_parts) == 1 and guessed_parts[0] in (parts[0], parts[-1]):
+            word = guessed_parts[0]
+            if word not in _GENERIC_NAME_TOKENS or word in _NAME_LIKE_TOKENS:
+                return True
         if sorted(tokens) == sorted(guessed) or "".join(tokens) == "".join(guessed):
             return True
         # "Edward-san" is Edward; "Dr. Stone" stays as it is when that is the name.
@@ -383,6 +412,36 @@ async def search_characters(
                 is_exact=alias_obj.normalized_alias == normalized_query,
                 canonical_name=entry.canonical_name,
                 image=image,
+            )
+            if len(results) >= limit:
+                break
+
+    folded_query = fold_long_vowels(normalized_query)
+    if len(results) < limit and folded_query:
+        # "Yuji" for an alias written "Yuuji".
+        folded_alias = CharacterAlias.normalized_alias
+        for long, short in _LONG_VOWELS:
+            folded_alias = func.replace(folded_alias, long, short)
+        stmt = (
+            select(CharacterAlias, CharacterEntry)
+            .join(CharacterEntry, CharacterAlias.character_id == CharacterEntry.id)
+            .where(folded_alias.contains(folded_query, autoescape=True))
+            .order_by(CharacterAlias.priority.asc(), func.length(CharacterAlias.alias))
+            .limit(limit * 3)
+        )
+        rows = await session.execute(stmt)
+        for alias_obj, entry in rows.all():
+            if alias_obj.character_id in results:
+                continue
+            results[alias_obj.character_id] = CharacterMatch(
+                character_id=alias_obj.character_id,
+                name=alias_obj.alias,
+                normalized=alias_obj.normalized_alias,
+                source=alias_obj.source,
+                priority=alias_obj.priority,
+                is_exact=fold_long_vowels(alias_obj.normalized_alias) == folded_query,
+                canonical_name=entry.canonical_name,
+                image=entry.image_large or entry.image_medium,
             )
             if len(results) >= limit:
                 break

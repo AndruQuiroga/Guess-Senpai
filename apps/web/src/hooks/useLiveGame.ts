@@ -7,7 +7,10 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:8000";
 const STORAGE_KEY = "guesssenpai-live-player";
 
 function generateId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
     return crypto.randomUUID();
   }
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -179,7 +182,10 @@ function resolvePlayerId(profile: LivePlayerProfile): string {
   return generated;
 }
 
-function appendUniqueGuess(list: GuessEvent[], event: GuessEvent): GuessEvent[] {
+function appendUniqueGuess(
+  list: GuessEvent[],
+  event: GuessEvent,
+): GuessEvent[] {
   const exists = list.some((entry) => entry.id === event.id);
   if (exists) {
     return list.map((entry) =>
@@ -200,7 +206,10 @@ function appendUniqueReaction(
 }
 
 export function useLiveGame(options: UseLiveGameOptions): UseLiveGameState {
-  const playerIdState = useMemo(() => resolvePlayerId(options.player), [options.player]);
+  const playerIdState = useMemo(
+    () => resolvePlayerId(options.player),
+    [options.player],
+  );
   const [lobbyStatus, setLobbyStatus] = useState<ConnectionStatus>("idle");
   const [matchStatus, setMatchStatus] = useState<ConnectionStatus>("idle");
   const [lobby, setLobby] = useState<LobbyState | null>(null);
@@ -277,7 +286,10 @@ export function useLiveGame(options: UseLiveGameOptions): UseLiveGameState {
 
     lobbySocket.addEventListener("open", () => {
       setLobbyStatus("open");
-      const queue = lobbyQueueRef.current.splice(0, lobbyQueueRef.current.length);
+      const queue = lobbyQueueRef.current.splice(
+        0,
+        lobbyQueueRef.current.length,
+      );
       queue.forEach((item) => {
         lobbySocket.send(JSON.stringify({ ...item.payload, type: item.type }));
       });
@@ -289,20 +301,27 @@ export function useLiveGame(options: UseLiveGameOptions): UseLiveGameState {
         const payload = JSON.parse(event.data as string);
         if (payload.type === "lobby_state" && payload.lobby) {
           const lobbyPayload = payload.lobby as LobbyState;
-          const normalizedPlayers = (lobbyPayload.players ?? []).map((entry) => ({
-            ...entry,
-            lastActive:
-              entry.lastActive !== undefined ? normalizeTimestamp(entry.lastActive) : undefined,
-          }));
-          const normalizedReactions = (lobbyPayload.reactions ?? []).map((reaction) => ({
-            ...reaction,
-            timestamp: normalizeTimestamp(reaction.timestamp),
-          }));
+          const normalizedPlayers = (lobbyPayload.players ?? []).map(
+            (entry) => ({
+              ...entry,
+              lastActive:
+                entry.lastActive !== undefined
+                  ? normalizeTimestamp(entry.lastActive)
+                  : undefined,
+            }),
+          );
+          const normalizedReactions = (lobbyPayload.reactions ?? []).map(
+            (reaction) => ({
+              ...reaction,
+              timestamp: normalizeTimestamp(reaction.timestamp),
+            }),
+          );
           setLobby({
             ...lobbyPayload,
             updatedAt: normalizeTimestamp(lobbyPayload.updatedAt),
             countdown:
-              lobbyPayload.countdown === null || lobbyPayload.countdown === undefined
+              lobbyPayload.countdown === null ||
+              lobbyPayload.countdown === undefined
                 ? null
                 : lobbyPayload.countdown,
             players: normalizedPlayers,
@@ -336,7 +355,10 @@ export function useLiveGame(options: UseLiveGameOptions): UseLiveGameState {
 
     matchSocket.addEventListener("open", () => {
       setMatchStatus("open");
-      const queue = matchQueueRef.current.splice(0, matchQueueRef.current.length);
+      const queue = matchQueueRef.current.splice(
+        0,
+        matchQueueRef.current.length,
+      );
       queue.forEach((item) => {
         matchSocket.send(JSON.stringify({ ...item.payload, type: item.type }));
       });
@@ -382,7 +404,11 @@ export function useLiveGame(options: UseLiveGameOptions): UseLiveGameState {
                 slug: options.slug,
                 updatedAt: Date.now(),
                 guesses: [normalizedEvent],
-                timer: { remaining: null, running: false, updatedAt: Date.now() },
+                timer: {
+                  remaining: null,
+                  running: false,
+                  updatedAt: Date.now(),
+                },
                 players: [],
               };
             }
@@ -429,7 +455,13 @@ export function useLiveGame(options: UseLiveGameOptions): UseLiveGameState {
       setMatchStatus("error");
       setLastError(normalizeError(error));
     });
-  }, [closeSockets, options.slug, options.lobbyId, options.matchId, playerProfile]);
+  }, [
+    closeSockets,
+    options.slug,
+    options.lobbyId,
+    options.matchId,
+    playerProfile,
+  ]);
 
   useEffect(() => {
     connectSockets();
@@ -486,7 +518,11 @@ export function useLiveGame(options: UseLiveGameOptions): UseLiveGameState {
                 slug: options.slug,
                 updatedAt: Date.now(),
                 guesses: [event],
-                timer: { remaining: null, running: false, updatedAt: Date.now() },
+                timer: {
+                  remaining: null,
+                  running: false,
+                  updatedAt: Date.now(),
+                },
                 players: [],
               };
             }
@@ -505,7 +541,9 @@ export function useLiveGame(options: UseLiveGameOptions): UseLiveGameState {
     (next?: boolean) => {
       let ready = next;
       if (ready === undefined && lobby) {
-        const self = lobby.players.find((entry) => entry.id === playerProfile.id);
+        const self = lobby.players.find(
+          (entry) => entry.id === playerProfile.id,
+        );
         ready = !self?.ready;
       }
       sendLobbyMessage("ready", { ready: Boolean(ready) });

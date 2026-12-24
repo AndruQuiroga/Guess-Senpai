@@ -3,15 +3,17 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import text
+from sqlalchemy import and_, select, text
 
 from ..core.config import settings
 from ..core.database import get_session_factory
+from ..db.models import DailyCompletion, DailyProgress, DailyPuzzleSet
 from ..puzzles.models import (
     DailyProgressPayload,
     GameProgressPayload,
     ProgressAggregate,
     ProgressHistoryEntry,
+    ensure_utc,
 )
 from .progress_repository import (
     get_daily_progress as repo_get_daily_progress,
@@ -98,11 +100,25 @@ async def load_daily_progress(user_id: int, day: date, puzzle_id: str | None = N
     return DailyProgressPayload(date=day, puzzle_id=puzzle_id, rules_version=rules_version, progress=progress)
 
 
-def _progress_rank(value: GameProgressPayload) -> tuple[int, int, int, int, int]:
+def _progress_rank(value: GameProgressPayload, attempt_limit: int | None = None) -> tuple[int, ...]:
+    """How far along a game is. Mirrored by `mergeProgress` in the web app.
+
+    `attempt_limit` is the larger budget of the two records compared: a game
+    that ended under an older, smaller budget may since have been played on.
+    """
+    if attempt_limit and value.attempt_limit:
+        value = value.model_copy(update={"attempt_limit": attempt_limit})
     rounds = value.rounds or []
     return (int(value.completed), int(value.is_finished), value.round,
             sum(int(bool(item.completed)) for item in rounds),
-            len(value.guesses) + sum(len(item.guesses) for item in rounds))
+            len(value.guesses) + sum(len(item.guesses) for item in rounds),
+            # Bought clues cost points, so a copy without them must not win.
+            max(len(value.anidle_hints or []), value.hints_revealed or 0) + sum(item.hints or 0 for item in rounds))
+
+
+def _is_further(first: GameProgressPayload, second: GameProgressPayload) -> bool:
+    limit = max(first.attempt_limit or 0, second.attempt_limit or 0)
+    return _progress_rank(first, limit) > _progress_rank(second, limit)
 
 
 async def _write_progress(user_id: int, payload: DailyProgressPayload, *, merge: bool, now: Optional[datetime] = None) -> DailyProgressPayload:
@@ -130,7 +146,7 @@ async def _write_progress(user_id: int, payload: DailyProgressPayload, *, merge:
             merged = {**existing}
             for key, value in payload.progress.items():
                 current = merged.get(key)
-                if payload.puzzle_id and current and _progress_rank(current) > _progress_rank(value):
+                if payload.puzzle_id and current and _is_further(current, value):
                     continue
                 merged[key] = value
             serializable = {key: value.model_dump(mode="json", by_alias=True, exclude_none=True)
@@ -158,6 +174,34 @@ async def merge_daily_progress(
     user_id: int, payload: DailyProgressPayload, *, now: Optional[datetime] = None
 ) -> DailyProgressPayload:
     return await _write_progress(user_id, payload, merge=True, now=now)
+
+
+async def credit_finished_days() -> int:
+    """Record completions for games a release without them has stored.
+
+    Runs at every production start, because a rollback stores more of them.
+    `updated_at` is the last save, so a day counts only when all of it was
+    received in time.
+    """
+    credited = 0
+    async with get_session_factory()() as session:
+        rows = (await session.execute(
+            select(DailyProgress.user_id, DailyProgress.puzzle_date, DailyProgress.progress, DailyProgress.updated_at)
+            .join(DailyPuzzleSet, DailyPuzzleSet.puzzle_date == DailyProgress.puzzle_date)
+            .outerjoin(
+                DailyCompletion,
+                and_(DailyCompletion.user_id == DailyProgress.user_id,
+                     DailyCompletion.puzzle_date == DailyProgress.puzzle_date),
+            )
+            .where(DailyCompletion.user_id.is_(None))
+        )).all()
+        for user_id, day, raw, updated_at in rows:
+            if not isinstance(raw, dict) or not raw.get("_identity"):
+                continue
+            if any(value.is_finished for value in _deserialize_progress(raw).values()):
+                credited += await record_completion(session, user_id, day, ensure_utc(updated_at))
+        await session.commit()
+    return credited
 
 
 async def load_progress_history(user_id: int) -> List[ProgressHistoryEntry]:

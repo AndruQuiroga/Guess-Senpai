@@ -5,7 +5,7 @@ import logging
 from collections import deque
 from datetime import date, datetime, timedelta, timezone
 from time import monotonic, perf_counter
-from typing import Deque, List, Optional, Sequence
+from typing import Annotated, Deque, List, Literal, Optional, Sequence
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query, Request, Response
@@ -481,6 +481,9 @@ async def get_anidle_practice(
         default="popular",
         description="'popular' for the shared pool, 'list' for the signed-in player's AniList list",
     ),
+    rules: Annotated[
+        Literal["2", "3"], Query(description="Newest rules label the page knows; older pages send none")
+    ] = "2",
 ) -> AnidlePracticeResponse:
     user_ctx: Optional[UserContext] = None
     if source == "list":
@@ -488,7 +491,7 @@ async def get_anidle_practice(
         if user_ctx is None:
             raise HTTPException(status_code=401, detail="Sign in with AniList to practise from your list")
     try:
-        return await anidle_practice.build_practice_game(exclude, user=user_ctx)
+        return await anidle_practice.build_practice_game(exclude, user=user_ctx, rules_version=rules)
     except anidle_practice.EmptyPracticeList as exc:
         raise HTTPException(
             status_code=404,

@@ -24,6 +24,10 @@ export interface RoundNotice {
   allowTyped?: boolean;
 }
 
+/** Asked before typed text is sent while title search is down. */
+export const SEARCH_DOWN_TEXT =
+  "Title search isn't working right now, so we can't check the spelling. Use what you typed?";
+
 /** Why these titles can't be locked in yet; null when they can. */
 export function refuseTitles(
   selections: Array<TitleGuessSelection | null>,
@@ -38,7 +42,7 @@ export function refuseTitles(
   }
   if (unresolved.length > 0 && mode !== "as-typed") {
     return {
-      text: "Title search isn't working right now, so we can't check the spelling. Use what you typed?",
+      text: SEARCH_DOWN_TEXT,
       allowTyped: true,
     };
   }

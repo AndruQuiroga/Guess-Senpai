@@ -27,7 +27,7 @@ from app.services.anilist import (
 )
 from app.services.anime_seasons import SeriesCatalog
 from app.services.cache import InMemoryCache
-from app.services.character_index import name_matches
+from app.services.character_index import ingest_character, name_matches, search_characters
 
 REQUEST = Request(scope={"type": "http", "headers": [], "app": None})
 
@@ -107,8 +107,11 @@ async def test_postgres_still_filters_on_the_indexed_column():
             return []
 
     await title_index.search_titles(Session(), "mob psycho")
-    assert statements[0].count("media_title_aliases.alias ILIKE") == 2
-    assert "ILIKE" not in statements[1]
+    # A cheap look for the same title spaced differently, the indexed search, the fallback.
+    same_title, indexed, fallback = statements
+    assert "replace(" in same_title and "ILIKE" not in same_title
+    assert indexed.count("media_title_aliases.alias ILIKE") == 2
+    assert "ILIKE" not in fallback
 
 
 @pytest.fixture
@@ -344,3 +347,73 @@ async def test_the_pool_becomes_searchable_without_touching_known_titles(monkeyp
     assert [title for _, title in await search("mob psycho")] == [
         "Mob Psycho 100", "Mob Psycho 100 II", "Mob Psycho 100 III"
     ]
+
+
+# --- found in review --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "guess, name, expected",
+    [
+        ("L", "L Lawliet", True),
+        ("Van", "Van Fanel", True),
+        ("King", "King Bradley", True),
+        ("Jinwoo", "Jin-Woo Sung", True),
+        ("Sung Jinwoo", "Jin-Woo Sung", True),
+        ("Jin-Woo", "Jin-Woo Sung", True),
+        ("Gojo", "Satoru Gojou", True),
+        ("Satoru Gojo", "Satoru Gojou", True),
+        ("Yuji", "Yuuji Itadori", True),
+        ("Shoto Todoroki", "Shouto Todoroki", True),
+        ("D", "Monkey D. Luffy", False),
+        ("san", "Kaonashi-san", False),
+        ("Dr", "Dr. Kureha", False),
+        ("S", "Satoru Gojou", False),
+        ("Goku", "Satoru Gojou", False),
+    ],
+)
+def test_names_as_players_write_them(guess, name, expected):
+    assert name_matches(guess, [name]) is expected
+
+
+@pytest.mark.asyncio
+async def test_character_search_reads_long_vowels_either_way():
+    async with get_session_factory()() as session:
+        for character_id, name in ((1, "Yuuji Itadori"), (2, "Shouto Todoroki")):
+            await ingest_character(
+                session, Character(id=character_id, name=CharacterName(full=name, userPreferred=name))
+            )
+        await session.commit()
+        for query, expected in (("yuji", 1), ("shoto todo", 2), ("Yuuji", 1)):
+            assert [match.character_id for match in await search_characters(session, query)] == [expected]
+
+
+@pytest.mark.asyncio
+async def test_a_title_spaced_differently_is_still_that_title():
+    await index(
+        anime(1, "K-ON!"),
+        *(anime(10 + i, f"Kon{word}") for i, word in enumerate("osuba ohana ana ichi ki ku ko ma mi mu".split())),
+    )
+    results = await search("kon")
+    assert results[0] == (1, "K-ON!") and len(results) == 8
+
+
+@pytest.mark.asyncio
+async def test_an_exact_japanese_title_comes_first():
+    seasons = ["Season 2", "Season 3", "The Final Season", "OAD", "Movie", "Part 2", "LOST GIRLS", "Chronicle", "X"]
+    await index(
+        *(anime(10 + i, f"Attack on Titan {s}", native=f"進撃の巨人 {s}") for i, s in enumerate(seasons)),
+        anime(99, "Attack on Titan", "Shingeki no Kyojin", native="進撃の巨人"),
+    )
+    results = await search("進撃の巨人")
+    assert results[0] == (99, "Attack on Titan") and len(results) == 8
+
+
+def test_anidle_answers_are_not_spin_offs():
+    pool = [anime(i, f"Show {i}", popularity=1000 - i) for i in range(10)]
+    pool[0] = anime(0, "Show: The Film", popularity=1000, relations=[("PARENT", 1)])
+    manga = anime(2, "Show 2", popularity=998)
+    manga.relations = {"edges": [{"relationType": "PARENT", "node": {"type": "MANGA"}}]}
+    pool[2] = manga
+    ids = {media.id for media in engine._anidle_answer_pool(pool, pool)}
+    assert 0 not in ids and {1, 2} <= ids
