@@ -1723,29 +1723,24 @@ def _retry_after_seconds(error: Exception) -> int:
     return math.ceil(min(300.0, max(30.0, wait)))
 
 
-_builds: dict[Tuple[date, bool, bool], "asyncio.Task[DailyPuzzleResponse]"] = {}
+# Far longer than a cold build needs. Ends one that hangs, so that the next
+# attempt starts afresh instead of joining it.
+BUILD_LIMIT_SECONDS = 300.0
+
+_builds: dict[Tuple[date, bool], "asyncio.Task[DailyPuzzleResponse]"] = {}
 
 
-async def publish_once(
-    day: date, *, include_guess_opening: bool, require_openings: bool = False
-) -> DailyPuzzleResponse:
-    """Publish `day`, letting everyone who asks at the same time share one build."""
-    if not require_openings:
-        # The daily publisher may already be building this set. Use its result
-        # if it comes soon, but never let its wait for openings hold up players.
-        strict = _builds.get((day, include_guess_opening, True))
-        if strict is not None and strict.get_loop() is asyncio.get_running_loop():
-            done, _ = await asyncio.wait({strict}, timeout=OPENING_BUDGET_SECONDS)
-            if done and not strict.cancelled() and strict.exception() is None:
-                return strict.result()
-    key = (day, include_guess_opening, require_openings)
+async def publish_once(day: date, *, include_guess_opening: bool) -> DailyPuzzleResponse:
+    """Publish `day`; the daily publisher and simultaneous visitors share one build."""
+
+    async def build() -> DailyPuzzleResponse:
+        async with asyncio.timeout(BUILD_LIMIT_SECONDS):
+            return await publish_daily_puzzle(day, include_guess_opening=include_guess_opening)
+
+    key = (day, include_guess_opening)
     task = _builds.get(key)
     if task is None or task.done() or task.get_loop() is not asyncio.get_running_loop():
-        task = asyncio.create_task(
-            publish_daily_puzzle(
-                day, include_guess_opening=include_guess_opening, require_openings=require_openings
-            )
-        )
+        task = asyncio.create_task(build())
         _builds[key] = task
 
         def _forget(done: "asyncio.Task[DailyPuzzleResponse]") -> None:

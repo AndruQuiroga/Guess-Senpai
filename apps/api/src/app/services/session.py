@@ -19,10 +19,8 @@ from ..db import models
 from .cache import CacheBackend, get_cache
 
 STATE_PREFIX = "guesssenpai:auth:state:"
-SESSION_PREFIX = "guesssenpai:auth:session-v2:"
-# Entries written before 2026-12-23 hold AniList logins; `core.production`
-# deletes them on start. The sessions themselves live in the database.
-LEGACY_SESSION_PREFIX = "guesssenpai:auth:session:"
+# `core.production` empties this cache on every start; the database has every session.
+SESSION_PREFIX = "guesssenpai:auth:session:"
 
 
 @dataclass

@@ -66,47 +66,69 @@ async def test_retries_while_anilist_is_down(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_visitor_shares_the_publishers_build(pool, monkeypatch):  # noqa: F811
-    calls = []
+    builds = []
     real = engine.publish_daily_puzzle
 
     async def counted(day, **kwargs):
-        calls.append(kwargs["require_openings"])
+        builds.append(day)
         await asyncio.sleep(0.05)
         return await real(day, **kwargs)
 
     monkeypatch.setattr(engine, "publish_daily_puzzle", counted)
+    monkeypatch.setattr(engine, "OPENING_BUDGET_SECONDS", 0.01)
     _themes(monkeypatch, _working_themes)
     publisher = asyncio.create_task(daily_publisher.publish_if_missing(_at(1)))
     await asyncio.sleep(0.02)
     response = await _get("/puzzles/today")
     await publisher
-    assert response.status_code == 200 and calls == [True]
+    assert response.status_code == 200 and len(builds) == 1
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("hangs", [False, True])
-async def test_a_visitor_never_waits_for_openings(pool, monkeypatch, hangs):  # noqa: F811
-    monkeypatch.setattr(engine, "OPENING_BUDGET_SECONDS", 0.2)
-
-    def themes(path):
-        if not hangs:
-            return _refused(path)
-
-        async def hang():
-            await asyncio.sleep(30)
-
-        return hang()
-
-    _themes(monkeypatch, themes)
-    publisher = asyncio.create_task(daily_publisher.publish_if_missing(_at(1)))
-    await asyncio.sleep(0.02)
-    response = await asyncio.wait_for(_get("/puzzles/today"), timeout=10)
-    publisher.cancel()
-    await asyncio.gather(publisher, return_exceptions=True)
+async def test_a_visitor_is_served_while_the_publisher_holds_back(pool, monkeypatch):  # noqa: F811
+    _themes(monkeypatch, _refused)
+    assert await daily_publisher.publish_if_missing(_at(1)) == daily_publisher.RETRY_SECONDS
+    response = await _get("/puzzles/today")
     assert response.status_code == 200
     assert "guess_the_opening" not in response.json()["available_modes"]
-    for task in list(engine._builds.values()):
-        task.cancel()
+
+
+@pytest.mark.asyncio
+async def test_slow_openings_cannot_hold_up_the_day(pool, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(engine, "OPENING_BUDGET_SECONDS", 0.1)
+    answers = 0
+
+    def slow_after_the_first(path):
+        nonlocal answers
+        answers += 1
+
+        async def answer():
+            if answers > 1:
+                await asyncio.sleep(30)
+            return _working_themes(path)
+
+        return answer()
+
+    _themes(monkeypatch, slow_after_the_first)
+    await asyncio.wait_for(daily_publisher.publish_if_missing(_at(1)), timeout=10)
+    assert await _stored(_today()) is not None
+
+
+@pytest.mark.asyncio
+async def test_a_stuck_build_ends_and_the_next_try_starts_afresh(pool, monkeypatch):  # noqa: F811
+    _themes(monkeypatch, _working_themes)
+    real = engine.publish_daily_puzzle
+
+    async def stuck(day, **kwargs):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(engine, "BUILD_LIMIT_SECONDS", 0.05)
+    monkeypatch.setattr(engine, "publish_daily_puzzle", stuck)
+    assert await daily_publisher.publish_if_missing(_at(1)) == daily_publisher.RETRY_SECONDS
+    monkeypatch.setattr(engine, "BUILD_LIMIT_SECONDS", 30)
+    monkeypatch.setattr(engine, "publish_daily_puzzle", real)
+    await daily_publisher.publish_if_missing(_at(4))
+    assert await _stored(_today()) is not None
 
 
 @pytest.mark.asyncio

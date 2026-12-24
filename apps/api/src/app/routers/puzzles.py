@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 from time import perf_counter
 from typing import List, Optional
 
+import httpx
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from sqlalchemy import select
 from ..db.models import DailyPuzzleSet
@@ -36,7 +37,7 @@ from ..services.progress import (
     store_streak,
 )
 from ..services.session import SessionData, get_session_manager
-from ..services.anilist import AniListError, Media, MediaTitlePair, search_media
+from ..services.anilist import AniListError, AniListListUnavailable, Media, MediaTitlePair, search_media
 from ..services.anidle_evaluator import (
     AnidleEvaluationService,
     AnidleGuessEvaluationPayload,
@@ -512,8 +513,13 @@ async def get_anidle_practice(
             status_code=404,
             detail="Your AniList list has no watched anime yet. Mark some as watching or completed.",
         ) from exc
-    except AniListError as exc:
-        detail = "Couldn't read your AniList list. It has to be public on AniList." if user_ctx else "AniList is unavailable right now"
+    except AniListListUnavailable as exc:
+        raise HTTPException(
+            status_code=403,
+            detail="AniList doesn't show us your list. Practising from it needs a public AniList profile.",
+        ) from exc
+    except (AniListError, httpx.HTTPError) as exc:
+        detail = "Couldn't read your AniList list right now" if user_ctx else "AniList is unavailable right now"
         raise HTTPException(status_code=502, detail=detail) from exc
     except (ValueError, LookupError) as exc:
         raise HTTPException(status_code=503, detail="No practice puzzle available right now") from exc

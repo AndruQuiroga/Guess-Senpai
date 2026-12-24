@@ -12,12 +12,13 @@ from ..core.config import settings
 from ..core.database import get_session_factory
 from ..db.models import DailyPuzzleSet
 from ..puzzles import engine
-from . import anilist
+from . import anilist, animethemes
 
 logger = logging.getLogger(__name__)
 
-# A stored set is permanent, so give AnimeThemes this long to recover before
-# storing the day without Guess the Opening.
+# A stored set is permanent, so while AnimeThemes is down give it this long to
+# recover before storing the day without Guess the Opening. A player who asks
+# first still gets the set at once.
 OPENINGS_WAIT = timedelta(minutes=15)
 # How long a day may be missing before `/health/daily` reports a failure.
 MISSING_GRACE = timedelta(minutes=30)
@@ -41,19 +42,26 @@ def is_overdue(now: datetime) -> bool:
     return now - _midnight(now.date()) >= MISSING_GRACE
 
 
+async def _openings_available() -> bool:
+    try:
+        await animethemes.search_anime("Naruto")
+    except animethemes.AnimeThemesError:
+        return False
+    return True
+
+
 async def publish_if_missing(now: Optional[datetime] = None) -> float:
     """Publish the current day if needed; return the seconds until the next look."""
     now = now or datetime.now(timezone.utc)
     day = now.date()
     try:
         if not await is_published(day):
-            wait_for_openings = settings.animethemes_enabled and now - _midnight(day) < OPENINGS_WAIT
+            openings = settings.animethemes_enabled
+            if openings and now - _midnight(day) < OPENINGS_WAIT and not await _openings_available():
+                logger.warning("Holding %s back: AnimeThemes is not answering", day)
+                return RETRY_SECONDS
             with anilist.rate_limit_patience(RATE_LIMIT_PATIENCE_SECONDS):
-                await engine.publish_once(
-                    day,
-                    include_guess_opening=settings.animethemes_enabled,
-                    require_openings=wait_for_openings,
-                )
+                await engine.publish_once(day, include_guess_opening=openings)
     except Exception:
         logger.warning("Could not publish %s; trying again in %.0fs", day, RETRY_SECONDS, exc_info=True)
         return RETRY_SECONDS

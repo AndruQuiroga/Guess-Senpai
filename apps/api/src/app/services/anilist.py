@@ -25,6 +25,10 @@ class AniListError(RuntimeError):
     """Raised when AniList returns an error payload."""
 
 
+class AniListListUnavailable(AniListError):
+    """AniList will not show this player's lists: a private or deleted profile."""
+
+
 class Title(BaseModel):
     romaji: Optional[str] = None
     english: Optional[str] = None
@@ -918,7 +922,12 @@ async def fetch_media_bulk(media_ids: Sequence[int]) -> List[Media]:
 
 async def fetch_user_media_lists(user_id: int) -> MediaListCollection:
     """The player's public anime lists. AniList refuses private profiles."""
-    data = await gql_request(USER_LISTS_QUERY, {"userId": user_id})
+    try:
+        data = await gql_request(USER_LISTS_QUERY, {"userId": user_id})
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code in {403, 404}:
+            raise AniListListUnavailable("AniList does not show this player's lists") from exc
+        raise
     return MediaListCollection.model_validate(data["MediaListCollection"])
 
 
