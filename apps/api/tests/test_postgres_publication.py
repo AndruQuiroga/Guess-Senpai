@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core import database
 from app.core.config import get_settings
-from app.db.models import Base, DailyPuzzleSet, User
+from app.db.models import Base, DailyCompletion, DailyPuzzleSet, User
 from app.puzzles import engine
 from app.puzzles.models import DailyProgressPayload, GameProgressPayload
 from app.services import progress
@@ -63,6 +63,8 @@ def test_fresh_postgres_migrations_and_concurrent_publication(monkeypatch, local
                                  progress.merge_daily_progress(99, update("poster_zoomed")))
             result = await progress.load_daily_progress(99, day, f"daily:{day}", "1")
             assert set(result.progress) == {"anidle", "poster_zoomed"}
+            async with factory() as session:
+                assert len((await session.scalars(select(DailyCompletion))).all()) == 1
         finally:
             await db.dispose()
 

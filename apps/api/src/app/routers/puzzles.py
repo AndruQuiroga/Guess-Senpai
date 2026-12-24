@@ -32,11 +32,10 @@ from ..services.progress import (
     load_daily_progress,
     load_progress_aggregate,
     load_progress_history,
-    load_streak,
     merge_daily_progress,
-    store_streak,
 )
 from ..services.session import SessionData, get_session_manager
+from ..services.streak import load_streak
 from ..services.anilist import AniListError, AniListListUnavailable, Media, MediaTitlePair, search_media
 from ..services.anidle_evaluator import (
     AnidleEvaluationService,
@@ -50,9 +49,13 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
+def _utc_today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
 def _parse_date(value: Optional[str]) -> date:
     if not value:
-        return datetime.now(timezone.utc).date()
+        return _utc_today()
     try:
         return datetime.strptime(value, "%Y-%m-%d").date()
     except ValueError as exc:
@@ -214,18 +217,31 @@ async def get_progress(request: Request, d: Optional[str] = None, puzzle_id: Opt
     day = _parse_date(d)
     if isinstance(account_user_id, int) and (not session or session.user_id != account_user_id):
         raise HTTPException(status_code=409, detail="Account changed; reload before syncing progress")
-    if not session:
-        return DailyProgressPayload(date=day, puzzle_id=puzzle_id, rules_version=rules_version, progress={})
+    # A day that has not started yet has no progress.
+    if not session or day > _utc_today():
+        return DailyProgressPayload(
+            date=day,
+            puzzle_id=puzzle_id,
+            rules_version=rules_version,
+            account_user_id=session.user_id if session else None,
+            progress={},
+        )
     result = await load_daily_progress(session.user_id, day, puzzle_id, rules_version)
     return result.model_copy(update={"account_user_id": session.user_id})
 
 
 @router.get("/availability", response_model=DailyAvailabilityResponse)
-async def get_daily_availability() -> DailyAvailabilityResponse:
-    day = datetime.now(timezone.utc).date()
+async def get_daily_availability(d: Optional[str] = None) -> DailyAvailabilityResponse:
+    """What can be played today, or on the past day `d`. Never exposes answers."""
+    today = _utc_today()
+    day = _parse_date(d)
+    if day > today:
+        raise HTTPException(status_code=400, detail="That day has not started yet.")
     factory = get_session_factory()
     async with factory() as session:
         published = await session.get(DailyPuzzleSet, day)
+    if published is None and day < today:
+        raise HTTPException(status_code=404, detail="There are no puzzles for that day.")
     # Nothing is playable until the day's set exists, so never invent modes.
     modes = list(published.available_modes) if published else []
     return DailyAvailabilityResponse(
@@ -245,6 +261,8 @@ async def put_progress(request: Request, payload: DailyProgressPayload) -> Daily
     session = await _optional_session(request)
     if payload.account_user_id is not None and (not session or session.user_id != payload.account_user_id):
         raise HTTPException(status_code=409, detail="Account changed; reload before syncing progress")
+    if payload.date > _utc_today():
+        raise HTTPException(status_code=409, detail="Progress does not match a published puzzle")
     if payload.puzzle_id:
         async with get_session_factory()() as db_session:
             published = await db_session.get(DailyPuzzleSet, payload.date)
@@ -264,12 +282,6 @@ async def put_progress(request: Request, payload: DailyProgressPayload) -> Daily
 async def get_streak(request: Request) -> StreakPayload:
     session = await _require_session(request)
     return await load_streak(session.user_id)
-
-
-@router.put("/streak", response_model=StreakPayload)
-async def put_streak(request: Request, payload: StreakPayload) -> StreakPayload:
-    session = await _require_session(request)
-    return await store_streak(session.user_id, payload)
 
 
 @router.get("/stats", response_model=PuzzleStatsPayload)
@@ -681,7 +693,13 @@ async def search_characters(
 async def get_archive_dates() -> ArchiveIndexResponse:
     factory = get_session_factory()
     async with factory() as session:
-        rows = (await session.scalars(select(DailyPuzzleSet.puzzle_date).order_by(DailyPuzzleSet.puzzle_date.desc()))).all()
+        rows = (
+            await session.scalars(
+                select(DailyPuzzleSet.puzzle_date)
+                .where(DailyPuzzleSet.puzzle_date <= _utc_today())
+                .order_by(DailyPuzzleSet.puzzle_date.desc())
+            )
+        ).all()
     return ArchiveIndexResponse(dates=[value.isoformat() for value in rows])
 
 

@@ -45,6 +45,7 @@ async def delete_daily_progress(session: AsyncSession, user_id: int, puzzle_date
 async def list_daily_progress(
     session: AsyncSession,
     user_id: int,
+    until: Optional[date] = None,
     limit: Optional[int] = None,
     descending: bool = True,
 ) -> List[models.DailyProgress]:
@@ -58,31 +59,9 @@ async def list_daily_progress(
         .where(models.DailyProgress.user_id == user_id)
         .order_by(order_clause)
     )
+    if until is not None:
+        stmt = stmt.where(models.DailyProgress.puzzle_date <= until)
     if limit is not None and limit > 0:
         stmt = stmt.limit(limit)
     result = await session.execute(stmt)
     return list(result.scalars().all())
-
-
-async def get_streak(session: AsyncSession, user_id: int) -> Optional[models.Streak]:
-    return await session.get(models.Streak, user_id)
-
-
-async def upsert_streak(
-    session: AsyncSession,
-    user_id: int,
-    count: int,
-    last_completed: Optional[date],
-) -> models.Streak:
-    record = await get_streak(session, user_id)
-    if record is None:
-        record = models.Streak(user_id=user_id, count=count, last_completed=last_completed)
-        session.add(record)
-    else:
-        record.count = count
-        record.last_completed = last_completed
-    return record
-
-
-async def delete_streak(session: AsyncSession, user_id: int) -> None:
-    await session.execute(delete(models.Streak).where(models.Streak.user_id == user_id))
