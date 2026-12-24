@@ -49,6 +49,12 @@ const nextConfig = {
   images: {
     remotePatterns: [{ protocol: "https", hostname: "**.anilist.co" }],
   },
+  // Today is the only daily page. Temporary (307) on purpose: browsers keep a
+  // 308 forever, so a rolled-back release would leave players stuck on it.
+  redirects: async () => [
+    { source: "/games", destination: "/", permanent: false },
+    { source: "/games/daily", destination: "/", permanent: false },
+  ],
   // experimental: { typedRoutes: true }, // optional
 };
 

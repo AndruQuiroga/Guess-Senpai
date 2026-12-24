@@ -16,6 +16,8 @@ import {
   getPlayableGames,
   type GameDirectoryEntry,
 } from "../config/games";
+import { parseDailyIdentity, type DailyIdentity } from "../utils/dailyIdentity";
+
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:8000";
 
 /** How often to look again while today's set does not exist. */
@@ -42,14 +44,7 @@ interface DailyAvailabilityState {
   /** False once the server says today's set does not exist; null until known. */
   published: boolean | null;
   /** Today's identity and modes; null until known or while unpublished. */
-  daily: {
-    date: string;
-    puzzle_id: string;
-    rules_version: string;
-    reset_at: string;
-    available_modes: string[];
-    round_max_points?: Record<string, number[]>;
-  } | null;
+  daily: DailyIdentity | null;
 }
 
 interface DailyAvailabilityContextValue extends DailyAvailabilityState {
@@ -120,17 +115,8 @@ export function DailyAvailabilityProvider({
         return;
       }
 
-      const daily = payload as NonNullable<DailyAvailabilityState["daily"]>;
-      if (
-        typeof daily.date !== "string" ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(daily.date) ||
-        typeof daily.puzzle_id !== "string" ||
-        typeof daily.rules_version !== "string" ||
-        !Number.isFinite(Date.parse(daily.reset_at)) ||
-        !Array.isArray(daily.available_modes)
-      ) {
-        throw new Error("Malformed daily identity response");
-      }
+      const daily = parseDailyIdentity(payload);
+      if (!daily) throw new Error("Malformed daily identity response");
 
       setState({
         guessTheOpeningEnabled: Boolean(

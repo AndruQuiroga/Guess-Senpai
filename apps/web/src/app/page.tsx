@@ -4,7 +4,8 @@ import Link from "next/link";
 
 import { DailyNotReady } from "../components/DailyNotReady";
 import { DailyRolloverNotice } from "../components/DailyRolloverNotice";
-import { GameTile } from "../components/GameTile";
+import { DayGames } from "../components/DayGames";
+import { GuestResultsOffer } from "../components/GuestResultsOffer";
 import { UNLIMITED_ANIDLE_HREF } from "../config/games";
 import { useAccount, useAccountStreak } from "../hooks/useAccount";
 import {
@@ -15,8 +16,7 @@ import {
   PuzzleProgressProvider,
   usePuzzleProgress,
 } from "../hooks/usePuzzleProgress";
-import { computeDailyScore, formatDailyScore } from "../utils/dailyScore";
-import { getGameStatus } from "../utils/gameAction";
+import { isGameFinished } from "../utils/gameAction";
 
 export default function HomePage() {
   const { daily, published, error, refresh } = useDailyAvailability();
@@ -58,11 +58,48 @@ export default function HomePage() {
   );
 }
 
+/** "3 day streak", with a nudge while today still needs a finished game. */
+function StreakLine({ finishedToday }: { finishedToday: boolean }) {
+  const { account, loading, resolved, error: accountError } = useAccount();
+  const { streak, error: streakError } = useAccountStreak();
+  const className = "text-base text-muted";
+
+  if (accountError || (account.authenticated && streakError))
+    return <p className={className}>Streak unavailable</p>;
+  if (loading && !resolved) return <p className={className}>Loading streak…</p>;
+  if (!account.authenticated)
+    return (
+      <p className={className}>
+        {finishedToday ? null : "Playing as a guest. "}
+        <Link href="/login" className="font-semibold text-paper underline">
+          Sign in
+        </Link>{" "}
+        {finishedToday
+          ? "to keep your streak."
+          : "to keep a streak and play on any device."}
+      </p>
+    );
+
+  // This device can be a moment ahead of the server after a finished game.
+  const nudge = !streak.playedToday && !finishedToday;
+  if (streak.count === 0)
+    return nudge ? (
+      <p className={className}>Finish any puzzle today to start a streak.</p>
+    ) : null;
+  return (
+    <p className={className}>
+      <span className="font-semibold text-paper">
+        {streak.count} day streak
+      </span>
+      {nudge ? " · Finish any puzzle today to keep it going." : null}
+    </p>
+  );
+}
+
 function Today({ date }: { date: string }) {
   const { daily } = useDailyAvailability();
-  const { progress } = usePuzzleProgress(date);
-  const { account, loading, error: accountError } = useAccount();
-  const { streak, error: streakError } = useAccountStreak();
+  const { progress, guestGames, acceptGuestGames, declineGuestGames } =
+    usePuzzleProgress(date);
   const games = useRuntimeGamesDirectory();
   const day = new Intl.DateTimeFormat("en", {
     weekday: "long",
@@ -70,60 +107,36 @@ function Today({ date }: { date: string }) {
     day: "numeric",
     timeZone: "UTC",
   }).format(new Date(`${date}T00:00:00Z`));
-  const score = computeDailyScore(
-    games.flatMap((game) => (game.gameKey ? [game.gameKey] : [])),
-    progress,
-    daily?.round_max_points,
-  );
-  const streakText =
-    streakError || accountError
-      ? "Streak unavailable"
-      : loading
-        ? "Loading streak…"
-        : !account.authenticated
-          ? null
-          : streak.count === 0
-            ? "No active streak"
-            : `${streak.count} day streak`;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <header className="space-y-1">
         <h1 className="font-display text-3xl font-bold tracking-tight text-paper">
           Today
         </h1>
-        <p className="text-sm text-muted">
-          {day} · Resets 00:00 UTC
-          {streakText ? ` · ${streakText}` : ""}
-          {score.max > 0 ? (
-            <>
-              {" · "}
-              <Link
-                href="/how-to-play#daily-score"
-                className="whitespace-nowrap text-paper underline"
-              >
-                Today {formatDailyScore(score)}
-              </Link>
-            </>
-          ) : null}
-        </p>
+        <p className="text-sm text-muted">{day} · Resets 00:00 UTC</p>
+        <StreakLine
+          finishedToday={games.some(
+            (game) => game.gameKey && isGameFinished(progress[game.gameKey]),
+          )}
+        />
       </header>
 
-      <ul
-        aria-label="Daily puzzles"
-        className="grid list-none gap-3 p-0 sm:grid-cols-2"
-      >
-        {games.map((game) => (
-          <li key={game.slug} className="flex">
-            <GameTile
-              game={game}
-              status={getGameStatus(
-                game.gameKey ? progress[game.gameKey] : undefined,
-              )}
-            />
-          </li>
-        ))}
-      </ul>
+      {guestGames ? (
+        <GuestResultsOffer
+          games={games.filter(
+            (game) => game.gameKey && guestGames[game.gameKey],
+          )}
+          onAccept={acceptGuestGames}
+          onDecline={declineGuestGames}
+        />
+      ) : null}
+
+      <DayGames
+        games={games}
+        progress={progress}
+        roundMaxima={daily?.round_max_points}
+      />
 
       <p className="text-base text-muted">
         Want more?{" "}
@@ -134,16 +147,6 @@ function Today({ date }: { date: string }) {
           Play Unlimited Anidle →
         </Link>
       </p>
-
-      {!loading && !accountError && !account.authenticated && (
-        <p className="text-sm text-muted">
-          Playing as a guest.{" "}
-          <Link href="/login" className="font-semibold text-paper underline">
-            Sign in
-          </Link>{" "}
-          to sync progress across devices.
-        </p>
-      )}
     </div>
   );
 }

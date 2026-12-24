@@ -32,7 +32,11 @@ interface AccountResult {
 }
 
 const defaultAccount: AccountState = { authenticated: false };
-const defaultStreak: StreakSnapshot = { count: 0, lastCompleted: null };
+const defaultStreak: StreakSnapshot = {
+  count: 0,
+  lastCompleted: null,
+  playedToday: false,
+};
 
 let snapshot: AccountSnapshot = {
   account: defaultAccount,
@@ -73,6 +77,41 @@ function setSnapshot(update: Partial<AccountSnapshot>): void {
   emitChange();
 }
 
+async function fetchStreak(): Promise<StreakSnapshot> {
+  const response = await fetch(`${API_BASE}/puzzles/streak`, {
+    credentials: "include",
+  });
+  if (!response.ok) throw new Error("Streak unavailable");
+  const data = (await response.json()) as {
+    count?: number;
+    last_completed?: string | null;
+    played_today?: boolean;
+  };
+  return {
+    count: typeof data.count === "number" ? data.count : 0,
+    lastCompleted: data.last_completed ?? null,
+    playedToday: data.played_today === true,
+  };
+}
+
+/**
+ * The server works out the streak from the progress it receives, so ask again
+ * after a finished game has synced. A failure keeps the streak already shown.
+ */
+export async function refreshAccountStreak(userId: number): Promise<void> {
+  const isCurrent = () =>
+    snapshot.account.authenticated && snapshot.account.user?.id === userId;
+  if (!isCurrent()) return;
+  const version = requestVersion;
+  try {
+    const streak = await fetchStreak();
+    if (isCurrent() && version === requestVersion)
+      setSnapshot({ streak, streakError: null });
+  } catch (error) {
+    console.warn("Unable to refresh the streak", error);
+  }
+}
+
 async function requestAccountData(): Promise<AccountResult> {
   try {
     const response = await fetch(`${API_BASE}/auth/anilist/me`, {
@@ -89,24 +128,11 @@ async function requestAccountData(): Promise<AccountResult> {
     if (typeof data.authenticated !== "boolean")
       throw new Error("Invalid account response");
 
-    let streak: StreakSnapshot = { count: 0, lastCompleted: null };
+    let streak: StreakSnapshot = { ...defaultStreak };
     let streakError: string | null = null;
     if (data.authenticated) {
       try {
-        const streakResponse = await fetch(`${API_BASE}/puzzles/streak`, {
-          credentials: "include",
-        });
-        if (!streakResponse.ok) throw new Error("Streak unavailable");
-        if (streakResponse.ok) {
-          const streakData = (await streakResponse.json()) as {
-            count?: number;
-            last_completed?: string | null;
-          };
-          streak = {
-            count: typeof streakData.count === "number" ? streakData.count : 0,
-            lastCompleted: streakData.last_completed ?? null,
-          };
-        }
+        streak = await fetchStreak();
       } catch {
         streakError = "Streak unavailable";
         if (data.user?.id === snapshot.account.user?.id)
