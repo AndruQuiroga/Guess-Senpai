@@ -116,7 +116,7 @@ async def test_today_does_not_wait_for_a_hanging_animethemes(pool, monkeypatch):
         await asyncio.sleep(3600)
 
     _themes(monkeypatch, lambda path: hang())
-    monkeypatch.setattr(engine, "OPENING_BUDGET_SECONDS", 0.05)
+    monkeypatch.setattr(engine, "OPENING_BUDGET_SECONDS", 2.0)
     response = await asyncio.wait_for(_get("/puzzles/today"), timeout=10)
     assert response.status_code == 200, response.text
     assert response.json()["guess_the_opening_enabled"] is False

@@ -75,7 +75,6 @@ async def test_a_visitor_shares_the_publishers_build(pool, monkeypatch):  # noqa
         return await real(day, **kwargs)
 
     monkeypatch.setattr(engine, "publish_daily_puzzle", counted)
-    monkeypatch.setattr(engine, "OPENING_BUDGET_SECONDS", 0.01)
     _themes(monkeypatch, _working_themes)
     publisher = asyncio.create_task(daily_publisher.publish_if_missing(_at(1)))
     await asyncio.sleep(0.02)
@@ -95,7 +94,9 @@ async def test_a_visitor_is_served_while_the_publisher_holds_back(pool, monkeypa
 
 @pytest.mark.asyncio
 async def test_slow_openings_cannot_hold_up_the_day(pool, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(engine, "OPENING_BUDGET_SECONDS", 0.1)
+    # Long enough to end inside the slow answer: cancelling a query would lose
+    # the in-memory database these tests use.
+    monkeypatch.setattr(engine, "OPENING_BUDGET_SECONDS", 2.0)
     answers = 0
 
     def slow_after_the_first(path):
