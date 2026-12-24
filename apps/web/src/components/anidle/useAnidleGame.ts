@@ -17,7 +17,7 @@ import {
 } from "../../types/anidle";
 import type { AnidleGame } from "../../types/puzzles";
 import { evaluateAnidleGuess } from "../../utils/evaluateAnidleGuess";
-import { isProgressExhausted } from "../../utils/gameAction";
+import { getGameOutcome } from "../../utils/gameAction";
 import type {
   TitleGuessFieldHandle,
   TitleGuessSelection,
@@ -30,6 +30,7 @@ import {
   anidleClueLabel,
   anidleClueUnlockAt,
   computeAnidleHints,
+  getAnidleRules,
   isAnidleClueId,
   legacyAnidleClues,
   type AggregatedHint,
@@ -68,7 +69,7 @@ function historyFromProgress(
 
 /**
  * State, evaluation, hydration, persistence and the submit lock for Anidle.
- * Rules v2 (`payload.rules`) caps accepted guesses; without rules the game
+ * Rules v2 and v3 (`payload.rules`) cap accepted guesses; without rules the game
  * keeps the legacy unlimited, three-round behaviour.
  */
 export function useAnidleGame({
@@ -78,7 +79,7 @@ export function useAnidleGame({
   onProgressChange,
   registerRoundController,
 }: UseAnidleGameOptions) {
-  const rules = payload.rules?.version === "2" ? payload.rules : null;
+  const rules = getAnidleRules(payload);
   const totalRounds = rules ? 1 : LEGACY_TOTAL_ROUNDS;
   const submissionLock = useRef(false);
   const [round, setRound] = useState(rules ? 1 : (initialProgress?.round ?? 1));
@@ -89,6 +90,7 @@ export function useAnidleGame({
   const [completed, setCompleted] = useState(
     initialProgress?.completed ?? false,
   );
+  const [gaveUp, setGaveUp] = useState(initialProgress?.gaveUp ?? false);
   const [boughtClues, setBoughtClues] = useState<AnidleClueId[]>(() =>
     cluesFromProgress(initialProgress),
   );
@@ -130,6 +132,10 @@ export function useAnidleGame({
           ),
     );
 
+    // Giving up can't be undone, by a stale echo either.
+    const savedGaveUp = initialProgress?.gaveUp ?? false;
+    setGaveUp((prev) => (puzzleChanged ? savedGaveUp : prev || savedGaveUp));
+
     if (!initialProgress) {
       setRound(1);
       setCompleted(false);
@@ -168,19 +174,20 @@ export function useAnidleGame({
     0,
     historyEntries.length - (completed ? 1 : 0),
   );
-  const exhausted = isProgressExhausted({
+  const outcome = getGameOutcome({
     completed,
+    gaveUp,
     attemptLimit: rules?.max_attempts,
     anidleHistory: historyEntries,
   });
-  const finished = completed || exhausted;
+  const finished = outcome !== null;
 
   const evaluations = useMemo(
     () => historyEntries.map((entry) => entry.evaluation ?? null),
     [historyEntries],
   );
 
-  /** Rules-v2 clues with their price, unlock point and state. */
+  /** Clues with their price, unlock point and state. */
   const clues = useMemo(
     () =>
       rules
@@ -225,6 +232,7 @@ export function useAnidleGame({
       round,
       guesses: guessValues,
       anidleHistory: historySnapshot,
+      ...(gaveUp && !completed ? { gaveUp: true } : {}),
       ...(rules ? { attemptLimit: rules.max_attempts } : {}),
       ...(boughtClues.length
         ? { anidleHints: boughtClues, hintsRevealed: boughtClues.length }
@@ -232,6 +240,7 @@ export function useAnidleGame({
     });
   }, [
     completed,
+    gaveUp,
     round,
     guessValues,
     boughtClues,
@@ -355,20 +364,35 @@ export function useAnidleGame({
   const handleFieldSubmit = useCallback(
     (selection: TitleGuessSelection) => {
       if (finished || submitting) return;
+      // A half-typed title never spends a guess, unless search itself is down.
+      if (selection.resolved === false && !selection.searchUnavailable) {
+        setErrorMessage("Pick a title from the list");
+        return;
+      }
       void submitGuess(selection.value, selection.suggestionId);
     },
     [finished, submitGuess, submitting],
   );
 
+  const changeGuess = useCallback((value: string) => {
+    setGuess(value);
+    setErrorMessage(null);
+  }, []);
+
+  const giveUp = useCallback(() => {
+    if (finished || submissionLock.current || historyEntries.length === 0)
+      return;
+    setGaveUp(true);
+  }, [finished, historyEntries.length]);
+
   const handleSubmit = useCallback(
-    async (event: FormEvent<HTMLFormElement>) => {
+    (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
       if (finished || submitting) return;
       const selection = guessFieldRef.current?.submit();
-      if (!selection) return;
-      await submitGuess(selection.value, selection.suggestionId);
+      if (selection) handleFieldSubmit(selection);
     },
-    [finished, submitGuess, submitting],
+    [finished, handleFieldSubmit, submitting],
   );
 
   useEffect(() => {
@@ -386,14 +410,14 @@ export function useAnidleGame({
     rules,
     maxAttempts: rules?.max_attempts ?? null,
     guess,
-    setGuess,
+    setGuess: changeGuess,
     guessFieldRef,
     historyEntries,
     evaluations,
     attemptsUsed: historyEntries.length,
-    completed,
-    exhausted,
+    outcome,
     finished,
+    giveUp,
     hints,
     clues,
     clueCost,

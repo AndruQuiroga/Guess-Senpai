@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 
 import Anidle from "../Anidle";
@@ -215,6 +215,69 @@ describe("GuessGrid", () => {
       0,
     );
     expect(rows[1].querySelectorAll(".anidle-reveal")).toHaveLength(0);
+  });
+});
+
+describe("GuessGrid on a phone", () => {
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows cards instead of the table, newest first, with every value and state", () => {
+    render(
+      <GuessGrid
+        evaluations={[
+          evaluation({ title: "First" }),
+          evaluation({
+            title: "Second",
+            year: {
+              guess: 2010,
+              target: 2016,
+              status: "lower",
+              guessSeason: "FALL",
+            },
+          }),
+        ]}
+      />,
+    );
+    expect(screen.queryByRole("table")).toBeNull();
+    const headings = screen.getAllByRole("heading", { level: 3 });
+    expect(headings.map((item) => item.textContent)).toEqual([
+      "Second",
+      "First",
+    ]);
+    const card = headings[0].closest("li") as HTMLElement;
+    expect(card).toHaveTextContent("Guess 2");
+    expect(card).toHaveTextContent("Year 2010: the answer is higher, fall");
+    expect(card).toHaveTextContent("2010 ↑higher");
+    expect(card).toHaveTextContent("80% ↑close");
+    expect(card).toHaveTextContent("500 ↓lower");
+    expect(card).toHaveTextContent("✓ match: Action");
+    expect(card).toHaveTextContent("✗ wrong: Drama");
+    expect(card).toHaveTextContent("✗ wrong: Bones");
+    expect(card).toHaveTextContent("✓ match: Manga");
+    expect(card).toHaveTextContent("✓ match: TV");
+    expect(within(card).queryByText("E")).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: "+2 more" }));
+    expect(card).toHaveTextContent("✗ wrong: E");
+  });
+
+  it("says when a guess is the answer or has no data", () => {
+    render(
+      <GuessGrid
+        evaluations={[
+          evaluation({ correct: true, episodes: undefined, format: undefined }),
+        ]}
+      />,
+    );
+    expect(screen.getByText(/Correct answer/)).toBeInTheDocument();
+    expect(screen.getByText("no data")).toBeInTheDocument();
+    expect(screen.getByText("No data")).toBeInTheDocument();
   });
 });
 

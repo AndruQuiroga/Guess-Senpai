@@ -4,15 +4,18 @@ import Link from "next/link";
 import { useState } from "react";
 
 import type { AnidleGuessEvaluation } from "../../types/anidle";
+import type { GameOutcome } from "../../utils/gameAction";
 import { getPuzzleTitleFromSlug } from "../../utils/puzzleTitles";
 import { useNextPuzzleLink } from "../NextPuzzleButton";
 import { evaluationTones, TONE_SWATCH } from "./tiles";
 
+type FinishedOutcome = NonNullable<GameOutcome>;
+
 interface ResultCardProps {
-  solved: boolean;
+  outcome: FinishedOutcome;
   answer: string;
   attempts: number;
-  /** Rules v2 attempt budget; null for legacy unlimited play. */
+  /** Attempt budget; null for legacy unlimited play. */
   maxAttempts: number | null;
   evaluations: (AnidleGuessEvaluation | null)[];
   nextSlug?: string | null;
@@ -25,26 +28,35 @@ interface ResultCardProps {
   newPuzzleBusy?: boolean;
 }
 
+const guessCount = (attempts: number) =>
+  `${attempts} ${attempts === 1 ? "guess" : "guesses"}`;
+
 export function buildShareText(
-  solved: boolean,
+  outcome: FinishedOutcome,
   attempts: number,
   maxAttempts: number | null,
   practice = false,
 ): string {
+  const solved = outcome === "solved";
+  if (outcome === "gave-up") {
+    return practice
+      ? `Unlimited Anidle: gave up after ${guessCount(attempts)}.`
+      : `Today's Anidle: gave up after ${guessCount(attempts)}. Try the same daily puzzle.`;
+  }
   if (practice) {
     return solved
-      ? `I solved an Unlimited Anidle puzzle in ${attempts} ${attempts === 1 ? "guess" : "guesses"}.`
+      ? `I solved an Unlimited Anidle puzzle in ${guessCount(attempts)}.`
       : `Unlimited Anidle: ${attempts}/${maxAttempts} guesses, answer revealed.`;
   }
   if (solved) {
-    return `I solved today's Anidle puzzle in ${attempts} ${attempts === 1 ? "guess" : "guesses"}.`;
+    return `I solved today's Anidle puzzle in ${guessCount(attempts)}.`;
   }
   return `Today's Anidle: ${attempts}/${maxAttempts} guesses, answer revealed. Try the same daily puzzle.`;
 }
 
-/** Shared by the solve and out-of-guesses outcomes; reveals the answer. */
+/** Shared by every way Anidle can end; reveals the answer. */
 export function ResultCard({
-  solved,
+  outcome,
   answer,
   attempts,
   maxAttempts,
@@ -55,11 +67,14 @@ export function ResultCard({
   newPuzzleBusy = false,
 }: ResultCardProps) {
   const [shareMessage, setShareMessage] = useState<string | null>(null);
+  const solved = outcome === "solved";
   const headline = solved
     ? maxAttempts
       ? `Solved in ${attempts}/${maxAttempts}`
       : `Solved in ${attempts} ${attempts === 1 ? "attempt" : "attempts"}`
-    : "Out of guesses";
+    : outcome === "gave-up"
+      ? `Gave up after ${guessCount(attempts)}`
+      : "Out of guesses";
   const nextTitle = getPuzzleTitleFromSlug(nextSlug);
   const nextLink = useNextPuzzleLink(nextSlug);
   const rows = evaluations.filter((entry): entry is AnidleGuessEvaluation =>
@@ -68,7 +83,7 @@ export function ResultCard({
 
   const share = async () => {
     const text = buildShareText(
-      solved,
+      outcome,
       attempts,
       maxAttempts,
       Boolean(onNewPuzzle),
@@ -89,7 +104,11 @@ export function ResultCard({
 
   return (
     <section className="space-y-4 rounded-md border border-signal-deep bg-signal-soft p-4">
-      <div className="flex items-start gap-4" role="status" aria-live="polite">
+      <div
+        className="flex flex-wrap items-start gap-4 sm:flex-nowrap"
+        role="status"
+        aria-live="polite"
+      >
         {coverImage ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -113,7 +132,7 @@ export function ResultCard({
           <div
             role="img"
             aria-label={`Your ${rows.length} ${rows.length === 1 ? "guess" : "guesses"} as colour rows`}
-            className="grid shrink-0 gap-0.5"
+            className="grid w-full shrink-0 gap-0.5 sm:w-auto"
           >
             {rows.map((entry, index) => (
               <div key={index} className="flex gap-0.5">

@@ -21,7 +21,7 @@ export interface AnidleHints {
 
 export interface AnidleGame {
   rules?: {
-    version: "2";
+    version: "2" | "3";
     max_attempts: number;
     hint_after_incorrect: number[];
   } | null;

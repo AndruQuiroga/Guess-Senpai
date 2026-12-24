@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { computeDailyScore, formatDailyScore, scoreGame } from "../dailyScore";
+import { anidleStake, MIN_WIN_POINTS } from "../../components/anidle/hints";
 import type { GameProgress } from "../../types/progress";
 
 const anidle = (
@@ -202,6 +203,41 @@ describe("scoreGame: rounds v3", () => {
       })),
     };
     expect(scoreGame("redacted_synopsis", progress)).toBe(3000);
+  });
+});
+
+describe("scoreGame: Anidle minimum win", () => {
+  const allClues = ["genres", "year", "synopsis"];
+  const late = anidle(20, { attemptLimit: 20, anidleHints: allClues });
+
+  it("gives any win at least 300 and a loss or give-up nothing", () => {
+    expect(MIN_WIN_POINTS).toBe(300);
+    expect(scoreGame("anidle", late)).toBe(300);
+    expect(scoreGame("anidle", { ...late, completed: false })).toBe(0);
+    expect(
+      scoreGame("anidle", {
+        ...anidle(2, { attemptLimit: 20 }),
+        completed: false,
+        gaveUp: true,
+      }),
+    ).toBe(0);
+  });
+
+  it("awards exactly the stake shown before the winning guess", () => {
+    for (const [anidleHints, cost] of [
+      [[], 0],
+      [["year"], 150],
+      [allClues, 600],
+    ] as [string[], number][]) {
+      for (let used = 0; used < 20; used += 1) {
+        expect(
+          scoreGame(
+            "anidle",
+            anidle(used + 1, { attemptLimit: 20, anidleHints }),
+          ),
+        ).toBe(anidleStake(3000, 20, used, cost));
+      }
+    }
   });
 });
 

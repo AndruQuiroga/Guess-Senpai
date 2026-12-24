@@ -1,3 +1,4 @@
+import { MIN_WIN_POINTS } from "../../components/anidle/hints";
 import { PanelSection } from "../../components/PanelSection";
 
 export const metadata = {
@@ -12,32 +13,111 @@ export default function HowToPlayPage() {
           How to Play
         </h1>
         <p className="text-lg leading-relaxed text-muted">
-          GuessSenpai delivers daily anime challenges, with an optional opening
-          mode when clips are available. Each puzzle has its own rules, and most
-          play an Easy, Medium and Hard round with points.
+          Two games make up each day: Anidle and Poster Zoomed. The rest are
+          under More puzzles, for when you want to keep going.
         </p>
       </header>
 
       <div className="space-y-8">
+        <PanelSection
+          id="daily-score"
+          className="scroll-mt-32 md:scroll-mt-20"
+          innerClassName="space-y-4"
+        >
+          <h2 className="text-2xl font-display font-semibold tracking-tight text-paper">
+            Daily score
+          </h2>
+          <ul className="list-disc space-y-3 pl-6 text-base leading-relaxed text-muted marker:text-signal-text">
+            <li>
+              Your daily score adds up Anidle and Poster Zoomed, worth up to
+              3,000 points each.
+            </li>
+            <li>
+              More puzzles have their own scores and don&apos;t change your
+              daily score. Most are worth up to 3,000; Guess the Opening can
+              reach 4,200 with bonuses.
+            </li>
+            <li>
+              Clues are optional and cost points. The most you can score depends
+              on what is known about that day&apos;s anime.
+            </li>
+            <li>
+              The score is worked out on your device for fun. It is not a
+              ranking.
+            </li>
+          </ul>
+        </PanelSection>
+
+        <PanelSection
+          id="streak"
+          className="scroll-mt-32 md:scroll-mt-20"
+          innerClassName="space-y-4"
+        >
+          <h2 className="text-2xl font-display font-semibold tracking-tight text-paper">
+            Streak
+          </h2>
+          <ul className="list-disc space-y-3 pl-6 text-base leading-relaxed text-muted marker:text-signal-text">
+            <li>
+              Finish any one game that day, from the daily two or More puzzles,
+              to keep your streak going.
+            </li>
+            <li>
+              You don&apos;t have to win. Running out of guesses or giving up
+              still finishes a game.
+            </li>
+            <li>Days when the site had no puzzle don&apos;t break it.</li>
+          </ul>
+        </PanelSection>
+
+        <PanelSection
+          id="stuck"
+          className="scroll-mt-32 md:scroll-mt-20"
+          innerClassName="space-y-4"
+        >
+          <h2 className="text-2xl font-display font-semibold tracking-tight text-paper">
+            Titles, and what to do when stuck
+          </h2>
+          <ul className="list-disc space-y-3 pl-6 text-base leading-relaxed text-muted marker:text-signal-text">
+            <li>Start typing, then pick a title from the list.</li>
+            <li>
+              In the round games, any season of the right show counts. Anidle
+              wants the exact title, so another season is a miss.
+            </li>
+            <li>
+              In the round games, choose &ldquo;I don&apos;t know&rdquo; to see
+              the answer and move on. In Anidle, choose &ldquo;I give up&rdquo;
+              after your first guess. That scores 0 and can&apos;t be undone.
+            </li>
+          </ul>
+        </PanelSection>
+
         <PanelSection innerClassName="space-y-6">
           <div className="space-y-2">
             <h2 className="text-2xl font-display font-semibold tracking-tight text-paper">
               Anidle
             </h2>
             <p className="text-sm uppercase tracking-[0.24em] text-signal-text">
-              Metadata speedrun
+              Name the anime
             </p>
           </div>
           <ul className="list-disc space-y-3 pl-6 text-base leading-relaxed text-muted marker:text-signal-text">
             <li>
-              Submit an anime title guess to receive metadata comparisons.
+              Find one exact anime title in 20 guesses. Titles we can&apos;t
+              find and repeats don&apos;t use up a guess.
             </li>
             <li>
-              Feedback compares genres, release year, episode count, popularity,
-              and other available fields.
+              Each guess is compared with the answer on year, score, popularity,
+              episodes, format, source, genres, tags and studio. Arrows point
+              toward the answer.
             </li>
             <li>
-              Progressively revealed synopsis hints provide additional clues.
+              Clues for the genres, release year and synopsis unlock one by one
+              as you miss. They are optional and cost points. The ? next to the
+              game&apos;s title lists when each one unlocks that day.
+            </li>
+            <li>
+              Solving on guess 1 earns 3,000 points and each extra guess costs a
+              twentieth of that. Any win earns at least {MIN_WIN_POINTS}.
             </li>
           </ul>
         </PanelSection>
@@ -93,10 +173,12 @@ export default function HowToPlayPage() {
           </div>
           <ul className="list-disc space-y-3 pl-6 text-base leading-relaxed text-muted marker:text-signal-text">
             <li>
-              Synonyms and titles are obscured with{" "}
-              <span className="font-mono text-paper">[REDACTED]</span>.
+              Three different anime, each with most of its synopsis blacked out.
             </li>
-            <li>Each round unmasks additional tokens to guide your guess.</li>
+            <li>
+              One answer per round. You can reveal a few words for a points
+              cost.
+            </li>
           </ul>
         </PanelSection>
 
@@ -116,7 +198,8 @@ export default function HowToPlayPage() {
             </li>
             <li>
               Fill in every character&apos;s name and anime, then check them all
-              at once. Each card shows its own result.
+              at once. A first or last name is enough. Each card shows its own
+              result.
             </li>
             <li>
               Every round uses popular characters: Easy is a blurred full-colour
@@ -145,40 +228,6 @@ export default function HowToPlayPage() {
               year one off earns 50, exact year 100, exact year and release
               season 200 total. Numbered season adds another 200 when available,
               for up to 1,400 per round.
-            </li>
-          </ul>
-        </PanelSection>
-
-        <PanelSection
-          id="daily-score"
-          className="scroll-mt-20"
-          innerClassName="space-y-4"
-        >
-          <h2 className="text-2xl font-display font-semibold tracking-tight text-paper">
-            Daily score
-          </h2>
-          <ul className="list-disc space-y-3 pl-6 text-base leading-relaxed text-muted marker:text-signal-text">
-            <li>
-              Your daily score adds up Anidle and Poster Zoomed. The games under
-              More puzzles each keep their own score.
-            </li>
-            <li>
-              Most daily modes are worth up to 3,000 points. Guess the Opening
-              can earn up to 4,200 with bonuses. The maximum reflects the
-              metadata available for your rounds; older saved scores are kept.
-            </li>
-            <li>
-              Every round takes one answer; hints you choose to take come off
-              that round. Bonus fields are optional and earn points only with a
-              correct anime answer.
-            </li>
-            <li>
-              Anidle: solving on guess 1 earns 3,000, and each extra guess costs
-              a twentieth of that.
-            </li>
-            <li>
-              Unsolved or out-of-guesses modes score 0. The score is computed on
-              your device for fun and is not a ranking.
             </li>
           </ul>
         </PanelSection>

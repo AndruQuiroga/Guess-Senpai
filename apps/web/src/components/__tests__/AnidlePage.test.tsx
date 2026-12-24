@@ -70,6 +70,37 @@ describe("AnidlePage header", () => {
     expect(screen.getByText("Guess 8 / 8")).toBeInTheDocument();
   });
 
+  it("follows version 3 rules from the payload", () => {
+    const { container } = render(
+      <AnidlePage
+        slug="anidle"
+        mediaId={1}
+        payload={{
+          ...payload,
+          rules: {
+            version: "3",
+            max_attempts: 20,
+            hint_after_incorrect: [3, 6, 9],
+          },
+        }}
+        progress={{
+          completed: false,
+          gaveUp: true,
+          round: 1,
+          guesses: ["a", "b"],
+          anidleHistory: [{ guess: "a" }, { guess: "b" }],
+        }}
+        onProgressChange={() => {}}
+      />,
+    );
+    // Given up: the count stays on the last guess.
+    expect(screen.getByText("Guess 2 / 20")).toBeInTheDocument();
+    expect(container.querySelectorAll("[data-pip]")).toHaveLength(20);
+    expect(
+      screen.getByText(/genres \(−150, after 3 misses\)/),
+    ).toBeInTheDocument();
+  });
+
   it("puts the Anidle rules behind the shell help button", () => {
     render(
       <AnidlePage

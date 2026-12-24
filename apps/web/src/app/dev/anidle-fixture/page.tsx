@@ -2,7 +2,13 @@ import { notFound } from "next/navigation";
 
 import AnidleFixtureClient, { type FixtureState } from "./AnidleFixtureClient";
 
-const STATES: FixtureState[] = ["empty", "progress", "solved", "exhausted"];
+const STATES: FixtureState[] = [
+  "empty",
+  "progress",
+  "solved",
+  "exhausted",
+  "gave-up",
+];
 
 export default function AnidleFixturePage({
   searchParams,

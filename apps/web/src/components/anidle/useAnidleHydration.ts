@@ -118,6 +118,7 @@ export function useAnidleHydration({
     if (hydratedKeyRef.current === hydrationKey) return;
 
     let cancelled = false;
+    let settled = false;
     hydratedKeyRef.current = hydrationKey;
 
     const pending = entries
@@ -307,6 +308,7 @@ export function useAnidleHydration({
         }
       } finally {
         if (!cancelled) {
+          settled = true;
           setHydrating(false);
           setHydrationProgress({ completed: total, total });
         }
@@ -317,6 +319,11 @@ export function useAnidleHydration({
 
     return () => {
       cancelled = true;
+      // An interrupted rebuild must start again for the same guesses, or a
+      // reload that re-reads the saved history would never finish it.
+      if (!settled && hydratedKeyRef.current === hydrationKey) {
+        hydratedKeyRef.current = null;
+      }
       setHydrating(false);
     };
   }, [

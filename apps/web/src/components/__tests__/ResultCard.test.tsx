@@ -7,7 +7,7 @@ import { normalizeAnidleEvaluation } from "../../utils/normalizeAnidleEvaluation
 
 describe("ResultCard", () => {
   const base = {
-    solved: true,
+    outcome: "solved" as const,
     answer: "Mob Psycho 100",
     attempts: 3,
     maxAttempts: 8,
@@ -21,7 +21,7 @@ describe("ResultCard", () => {
       "/games/poster-zoomed",
     );
     expect(screen.queryByRole("button", { name: /New puzzle/ })).toBeNull();
-    expect(buildShareText(true, 3, 8)).toContain("today's Anidle");
+    expect(buildShareText("solved", 3, 8)).toContain("today's Anidle");
   });
 
   it("offers New puzzle instead of the daily link for practice", async () => {
@@ -40,8 +40,33 @@ describe("ResultCard", () => {
       "src",
       "https://img.example/cover.jpg",
     );
-    expect(buildShareText(true, 3, 8, true)).not.toMatch(/today/i);
-    expect(buildShareText(false, 8, 8, true)).toContain("Unlimited Anidle");
+    expect(buildShareText("solved", 3, 8, true)).not.toMatch(/today/i);
+    expect(buildShareText("exhausted", 8, 8, true)).toContain(
+      "Unlimited Anidle",
+    );
+  });
+
+  it("words a give-up as its own result, with or without a guess limit", () => {
+    const { rerender } = render(<ResultCard {...base} outcome="gave-up" />);
+    expect(
+      screen.getByText("Gave up after 3 guesses · Answer revealed"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Mob Psycho 100")).toBeInTheDocument();
+    rerender(
+      <ResultCard
+        {...base}
+        outcome="gave-up"
+        attempts={1}
+        maxAttempts={null}
+      />,
+    );
+    expect(
+      screen.getByText("Gave up after 1 guess · Answer revealed"),
+    ).toBeInTheDocument();
+    expect(buildShareText("gave-up", 1, null)).toBe(
+      "Today's Anidle: gave up after 1 guess. Try the same daily puzzle.",
+    );
+    expect(buildShareText("gave-up", 2, 20, true)).not.toMatch(/today/i);
   });
 });
 
