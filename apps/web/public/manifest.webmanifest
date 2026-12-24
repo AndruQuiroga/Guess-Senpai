@@ -1,46 +1,43 @@
 {
+  "id": "/",
   "name": "GuessSenpai",
   "short_name": "GuessSenpai",
-  "description": "Glassy daily anime guessing challenges with Anidle, Poster Zoomed, and more.",
+  "description": "Daily anime puzzles: Anidle, Poster Zoomed and a few more.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#04010a",
-  "theme_color": "#8b5cf6",
+  "background_color": "#171819",
+  "theme_color": "#171819",
   "categories": ["games", "entertainment"],
   "icons": [
     {
-      "src": "/icons/icon-192.svg",
+      "src": "/icons/icon-192.png",
       "sizes": "192x192",
-      "type": "image/svg+xml"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.svg",
+      "src": "/icons/icon-512.png",
       "sizes": "512x512",
-      "type": "image/svg+xml"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "/icons/maskable-icon.svg",
+      "src": "/icons/maskable-512.png",
       "sizes": "512x512",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
   "shortcuts": [
     {
-      "name": "Play today’s puzzles",
-      "short_name": "Daily",
-      "url": "/",
-      "description": "Jump right into the fresh GuessSenpai lineup.",
-      "icons": [
-        {
-          "src": "/icons/icon-192.svg",
-          "sizes": "192x192",
-          "type": "image/svg+xml"
-        }
-      ]
+      "name": "Today's Anidle",
+      "short_name": "Anidle",
+      "url": "/games/anidle"
+    },
+    {
+      "name": "Archive",
+      "url": "/archive"
     }
-  ],
-  "id": "/",
-  "scope": "/"
+  ]
 }

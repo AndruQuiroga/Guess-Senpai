@@ -1,12 +1,20 @@
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 
+import type { Metadata } from "next";
+
 import { PuzzleSlugContent } from "../../../components/puzzle-pages";
 import type { DailyPuzzleResponse } from "../../../types/puzzles";
 import { findPuzzleSlug } from "./slugs";
 import { findGameConfig } from "../../../config/games";
+import {
+  DATE_PATTERN,
+  formatDay,
+  utcToday,
+} from "../../../utils/dailyIdentity";
 import { GameNotReady } from "../../../components/GameNotReady";
 import { GameUnavailable } from "../../../components/GameUnavailable";
+import { ShareDayProvider } from "../../../components/share/ShareDay";
 import { PuzzleProgressProvider } from "../../../hooks/usePuzzleProgress";
 
 import { DailyRolloverNotice } from "../../../components/DailyRolloverNotice";
@@ -18,8 +26,6 @@ const API_BASE =
   process.env.API_BASE_URL ||
   process.env.NEXT_PUBLIC_API_BASE ||
   "http://localhost:8000";
-
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /** `?d=YYYY-MM-DD` opens that day's set (archive); otherwise today's. */
 async function fetchDailyPuzzles(
@@ -50,19 +56,36 @@ async function fetchDailyPuzzles(
   }
 }
 
-export default async function PuzzleGamePage({
-  params,
-  searchParams,
-}: {
+interface PageProps {
   params: Promise<{ slug: string }>;
   searchParams?: Promise<{ d?: string | string[] }>;
-}) {
-  const { slug } = await params;
+}
+
+async function requestedDay({
+  searchParams,
+}: PageProps): Promise<string | undefined> {
   const requested = (await searchParams)?.d;
-  const day =
-    typeof requested === "string" && DATE_PATTERN.test(requested)
-      ? requested
-      : undefined;
+  return typeof requested === "string" && DATE_PATTERN.test(requested)
+    ? requested
+    : undefined;
+}
+
+/** Only the game's own name and rules: the day's puzzle holds the answers. */
+export async function generateMetadata(props: PageProps): Promise<Metadata> {
+  const { slug } = await props.params;
+  const game = findGameConfig(slug);
+  if (!game) return { title: "Page not found" };
+  const day = await requestedDay(props);
+  const past = day && day < utcToday() ? formatDay(day) : null;
+  return {
+    title: past ? `${game.title}, ${past}` : game.title,
+    description: game.description ?? game.tagline,
+  };
+}
+
+export default async function PuzzleGamePage(props: PageProps) {
+  const { slug } = await props.params;
+  const day = await requestedDay(props);
   const slugDefinition = findPuzzleSlug(slug);
 
   if (!slugDefinition) {
@@ -108,7 +131,7 @@ export default async function PuzzleGamePage({
       puzzleId={data.puzzle_id}
       rulesVersion={data.rules_version}
     >
-      {pageContent}
+      <ShareDayProvider date={data.date}>{pageContent}</ShareDayProvider>
     </PuzzleProgressProvider>
   );
 }

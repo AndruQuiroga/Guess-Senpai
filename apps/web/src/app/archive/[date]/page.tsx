@@ -1,8 +1,10 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import {
   DATE_PATTERN,
+  formatDay,
   parseDailyIdentity,
   utcToday,
   type DailyIdentity,
@@ -26,6 +28,17 @@ function formatDate(date: string): string {
     year: "numeric",
     timeZone: "UTC",
   });
+}
+
+/** Only the date: the day's puzzles hold the answers. */
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { date } = await params;
+  const day = DATE_PATTERN.test(date) ? formatDay(date) : null;
+  if (!day) return { title: "Archive" };
+  return {
+    title: `Puzzles from ${day}`,
+    description: `Play the GuessSenpai puzzles from ${day}. Past days are just for fun and don't count for your streak.`,
+  };
 }
 
 /** The day's metadata, "missing" when it has no set, or "error". */

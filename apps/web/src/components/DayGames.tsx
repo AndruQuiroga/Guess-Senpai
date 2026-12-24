@@ -9,21 +9,32 @@ import {
   scoreGame,
 } from "../utils/dailyScore";
 import { getGameStatus, isGameFinished } from "../utils/gameAction";
+import { buildDayShareText } from "../utils/share";
 import { GameTile } from "./GameTile";
+import { ShareButton } from "./share/ShareButton";
+import { useShareDay } from "./share/ShareDay";
 
 interface DayGamesProps {
+  date: string;
   games: GameDirectoryEntry[];
   progress: DailyProgress;
   roundMaxima?: Partial<Record<GameKey, number[]>>;
-  /** Set for a past day, whose tiles open that day's set. */
-  day?: string;
+  /** A past day: the tiles open that day's set. */
+  archive?: boolean;
 }
 
 /**
  * One day's set: the headline games with their combined score, then every
  * other mode under "More puzzles" with only its own points.
  */
-export function DayGames({ games, progress, roundMaxima, day }: DayGamesProps) {
+export function DayGames({
+  date,
+  games,
+  progress,
+  roundMaxima,
+  archive = false,
+}: DayGamesProps) {
+  const shareDay = useShareDay(date);
   const headline = games.filter((game) => isHeadlineGame(game.gameKey));
   const more = games.filter((game) => !isHeadlineGame(game.gameKey));
   const score = computeDailyScore(
@@ -31,7 +42,19 @@ export function DayGames({ games, progress, roundMaxima, day }: DayGamesProps) {
     progress,
     roundMaxima,
   );
-  const tiles = { progress, day };
+  const tiles = { progress, day: archive ? date : undefined };
+  const shareable = headline.some(
+    (game) => game.gameKey && isGameFinished(progress[game.gameKey]),
+  );
+  const shareText = () =>
+    buildDayShareText({
+      ...shareDay(),
+      games: games.flatMap((game) =>
+        game.gameKey ? [{ key: game.gameKey, title: game.title }] : [],
+      ),
+      progress,
+      roundMaxima,
+    });
 
   return (
     <>
@@ -51,6 +74,12 @@ export function DayGames({ games, progress, roundMaxima, day }: DayGamesProps) {
               </span>
             </Link>
           }
+        />
+      ) : null}
+      {shareable ? (
+        <ShareButton
+          label={archive ? "Share this day" : "Share today"}
+          buildText={shareText}
         />
       ) : null}
       {more.length > 0 ? (

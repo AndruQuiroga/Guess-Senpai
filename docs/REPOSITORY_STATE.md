@@ -39,9 +39,9 @@ Docker Compose defines web, API, Redis, and PostgreSQL services.
 | Accounts | AniList OAuth state, signed session identifier, database-backed sessions, logout/me | The AniList login is used once at sign-in and never stored (since 2026-12-23), so list practice needs a public AniList profile. After sign-in players only return to our own site (`services/redirects.py`) |
 | Progress and streaks | `usePuzzleProgress.tsx`, API endpoints and SQL repositories | Progress lives in localStorage and syncs for signed-in players; guest results join an account only after the player agrees. Streaks are computed by `services/streak.py` from `daily_completions`, written once when a finished game arrives within 12 hours of that day's reset; clients never write one and the old `streaks` table is unused. Client-supplied progress is not an authoritative competitive score system |
 | Archive | Published snapshot index; `/archive/[date]` built from `/puzzles/availability?d=` | Only published dates are listed; past days show no answers and do not count for the streak |
-| Sharing | Share text on the Anidle result card and the account page | The recap composer and share image were removed; new sharing is a separate step |
+| Sharing | `utils/share.ts` (all texts), `components/share/ShareButton.tsx`, link preview tags in `app/layout.tsx` | Whole-day text on Today and archive days, one-game text on every result screen, streak on the account page. No titles or answers. One static preview image for every page |
 | Live rooms | Lobby/match WebSockets and frontend client | Switched off since 2026-12-23: `LIVE_ROOMS_ENABLED` in the API and in `apps/web/src/config/features.ts`. In-process room state, no authoritative scoring |
-| PWA and notifications | Manifest, worker caching and push dispatch service | Notifications switched off since 2026-12-23: `NOTIFICATIONS_ENABLED` in the API. The web opt-in card was removed. Nothing schedules a dispatch |
+| PWA and notifications | Manifest, worker caching and push dispatch service | Notifications switched off since 2026-12-23: `NOTIFICATIONS_ENABLED` in the API. The web opt-in card and the worker's push handlers were removed. Nothing schedules a dispatch |
 
 ## How the parts fit together
 
@@ -460,4 +460,5 @@ The API image starts against a database revision it does not know, for rollback
 - Product availability/copy: `apps/web/src/config/games.ts` and game slug definitions.
 - Account/progress/preferences/live behavior: `apps/web/src/hooks`.
 - Worker source: `apps/web/src/service-worker.ts`; Next config emits the public JS.
+- Icons and link preview: SVGs in `apps/web/brand`, rendered into `public/` by `node scripts/render-brand.mjs` (run in `apps/web`).
 - Tests: `apps/api/tests`, frontend component and utility `__tests__` directories.

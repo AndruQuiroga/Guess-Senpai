@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -8,6 +9,11 @@ import { StreakHistoryCard } from "../../components/account/StreakHistoryCard";
 import { DifficultyPreferenceCard } from "../../components/account/DifficultyPreferenceCard";
 import { LogOutButton } from "../../components/account/LogOutButton";
 import { AccountUnavailable } from "../../components/account/AccountUnavailable";
+
+export const metadata: Metadata = {
+  title: "Your account",
+  description: "Your GuessSenpai streak, history and settings.",
+};
 
 const API_BASE =
   process.env.API_BASE_URL ||
@@ -149,7 +155,6 @@ export default async function AccountPage() {
       </div>
 
       <SharePanel
-        username={account.user?.username}
         streakCount={stats.streak.count}
         completionRate={stats.completion_rate}
       />

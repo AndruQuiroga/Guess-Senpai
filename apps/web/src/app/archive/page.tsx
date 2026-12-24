@@ -1,6 +1,12 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import ArchiveIndexContent from "./ArchiveIndexContent";
+
+export const metadata: Metadata = {
+  title: "Archive",
+  description: "Play past days of GuessSenpai's daily anime puzzles.",
+};
 
 const API_BASE =
   process.env.API_BASE_URL ||

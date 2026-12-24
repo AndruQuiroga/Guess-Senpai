@@ -1,11 +1,30 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 
-import { ResultCard, buildShareText } from "../anidle/ResultCard";
+import { ResultCard } from "../anidle/ResultCard";
+import { ShareDayProvider } from "../share/ShareDay";
 import { normalizeAnidleEvaluation } from "../../utils/normalizeAnidleEvaluation";
 
+vi.mock("../../hooks/useAccount", () => ({
+  useAccount: () => ({ account: { authenticated: true } }),
+  useAccountStreak: () => ({
+    streak: { count: 4, lastCompleted: null, playedToday: true },
+  }),
+}));
+
+/** Presses Share where only the clipboard works, and returns what it copied. */
+async function copiedText(): Promise<string> {
+  const writeText = vi.fn(async (_text: string) => undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  fireEvent.click(screen.getByRole("button", { name: "Share result" }));
+  await screen.findByText(/Copied/);
+  return writeText.mock.calls[0][0];
+}
+
 describe("ResultCard", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   const base = {
     outcome: "solved" as const,
     answer: "Mob Psycho 100",
@@ -21,7 +40,36 @@ describe("ResultCard", () => {
       "/games/poster-zoomed",
     );
     expect(screen.queryByRole("button", { name: /New puzzle/ })).toBeNull();
-    expect(buildShareText("solved", 3, 8)).toContain("today's Anidle");
+  });
+
+  it("shares today with the streak, and a past day under its own date", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-24T12:00Z") });
+    const { rerender } = render(
+      <ShareDayProvider date="2026-12-24">
+        <ResultCard {...base} />
+      </ShareDayProvider>,
+    );
+    expect(await copiedText()).toBe(
+      [
+        "GuessSenpai · Dec 24",
+        "Anidle 3/8 🟩",
+        "🔥 4 day streak",
+        `${window.location.origin}/`,
+      ].join("\n"),
+    );
+    rerender(
+      <ShareDayProvider date="2026-12-01">
+        <ResultCard {...base} />
+      </ShareDayProvider>,
+    );
+    expect(await copiedText()).toBe(
+      [
+        "GuessSenpai · Archive · Dec 1, 2026",
+        "Anidle 3/8 🟩",
+        `${window.location.origin}/archive/2026-12-01`,
+      ].join("\n"),
+    );
+    vi.useRealTimers();
   });
 
   it("offers New puzzle instead of the daily link for practice", async () => {
@@ -40,9 +88,8 @@ describe("ResultCard", () => {
       "src",
       "https://img.example/cover.jpg",
     );
-    expect(buildShareText("solved", 3, 8, true)).not.toMatch(/today/i);
-    expect(buildShareText("exhausted", 8, 8, true)).toContain(
-      "Unlimited Anidle",
+    expect(await copiedText()).toBe(
+      "I solved an Unlimited Anidle puzzle in 3 guesses.",
     );
   });
 
@@ -63,10 +110,6 @@ describe("ResultCard", () => {
     expect(
       screen.getByText("Gave up after 1 guess · Answer revealed"),
     ).toBeInTheDocument();
-    expect(buildShareText("gave-up", 1, null)).toBe(
-      "Today's Anidle: gave up after 1 guess. Try the same daily puzzle.",
-    );
-    expect(buildShareText("gave-up", 2, 20, true)).not.toMatch(/today/i);
   });
 });
 

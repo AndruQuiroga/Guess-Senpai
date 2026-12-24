@@ -19,6 +19,10 @@ vi.mock("../../../hooks/usePuzzleProgress", () => ({
     progress: { anidle: { completed: true, round: 1, guesses: ["a"] } },
   }),
 }));
+vi.mock("../../../hooks/useAccount", () => ({
+  useAccount: () => ({ account: { authenticated: false } }),
+  useAccountStreak: () => ({ streak: { count: 0, playedToday: false } }),
+}));
 vi.mock("next/image", () => ({ default: () => null }));
 
 const date = "2026-10-01";
@@ -63,6 +67,9 @@ describe("archive day", () => {
       "href",
       `/games/poster-modified?d=${date}`,
     );
+    expect(
+      screen.getByRole("button", { name: "Share this day" }),
+    ).toBeInTheDocument();
     expect(screen.getByText(/don't count for your streak/)).toBeInTheDocument();
   });
 

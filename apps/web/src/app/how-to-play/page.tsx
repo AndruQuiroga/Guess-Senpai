@@ -1,8 +1,12 @@
+import type { Metadata } from "next";
+
 import { MIN_WIN_POINTS } from "../../components/anidle/hints";
 import { PanelSection } from "../../components/PanelSection";
 
-export const metadata = {
-  title: "How to Play — GuessSenpai",
+export const metadata: Metadata = {
+  title: "How to play",
+  description:
+    "Rules, scoring, clues and streaks for GuessSenpai's daily anime puzzles.",
 };
 
 export default function HowToPlayPage() {

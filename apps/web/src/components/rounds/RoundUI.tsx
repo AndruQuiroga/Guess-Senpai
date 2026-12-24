@@ -10,7 +10,10 @@ import {
   type ReactNode,
 } from "react";
 
+import { buildRoundsShareText } from "../../utils/share";
 import NextPuzzleButton from "../NextPuzzleButton";
+import { ShareButton } from "../share/ShareButton";
+import { useShareDay } from "../share/ShareDay";
 import type { RoundRecord } from "./useRoundGame";
 import {
   formatPoints,
@@ -544,6 +547,7 @@ export function GameSummary({
 }) {
   const total = rows.reduce((sum, row) => sum + row.points, 0);
   const max = rows.reduce((sum, row) => sum + (row.max ?? ROUND_POINTS), 0);
+  const shareDay = useShareDay();
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     headingRef.current?.focus();
@@ -603,7 +607,21 @@ export function GameSummary({
           </li>
         ))}
       </ol>
-      <NextPuzzleButton nextSlug={nextSlug} />
+      <div className="flex flex-wrap items-start gap-2">
+        <NextPuzzleButton nextSlug={nextSlug} className="!mt-0" />
+        <ShareButton
+          buildText={() =>
+            buildRoundsShareText(
+              shareDay(),
+              title,
+              rows.map((row) => ({
+                points: row.points,
+                max: row.max ?? ROUND_POINTS,
+              })),
+            )
+          }
+        />
+      </div>
     </section>
   );
 }
