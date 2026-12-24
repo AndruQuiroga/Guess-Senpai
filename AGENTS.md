@@ -1,6 +1,7 @@
 # Repository Guidelines
 
 ## Repository Context
+- Read `docs/REVIVAL_PLAN.md` for the current plan, what is live and what is still open.
 - Read `docs/REPOSITORY_STATE.md` for the reviewed architecture, implemented versus planned features, setup gaps, and validation limits (reviewed 2026-10-12).
 - Read `docs/UX_UI_AUDIT.md` before changing navigation, game discovery, dialogs, or shared UI patterns; it records known interaction defects and outstanding visual QA.
 - Recheck the source before relying on that snapshot, and update it when material architecture or feature boundaries change.
