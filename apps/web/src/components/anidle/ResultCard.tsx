@@ -1,12 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
 
 import type { AnidleGuessEvaluation } from "../../types/anidle";
 import type { GameOutcome } from "../../utils/gameAction";
 import { getPuzzleTitleFromSlug } from "../../utils/puzzleTitles";
+import {
+  buildAnidleShareText,
+  buildPracticeShareText,
+} from "../../utils/share";
 import { useNextPuzzleLink } from "../NextPuzzleButton";
+import { ShareButton } from "../share/ShareButton";
+import { useShareDay } from "../share/ShareDay";
 import { evaluationTones, TONE_SWATCH } from "./tiles";
 
 type FinishedOutcome = NonNullable<GameOutcome>;
@@ -31,29 +36,6 @@ interface ResultCardProps {
 const guessCount = (attempts: number) =>
   `${attempts} ${attempts === 1 ? "guess" : "guesses"}`;
 
-export function buildShareText(
-  outcome: FinishedOutcome,
-  attempts: number,
-  maxAttempts: number | null,
-  practice = false,
-): string {
-  const solved = outcome === "solved";
-  if (outcome === "gave-up") {
-    return practice
-      ? `Unlimited Anidle: gave up after ${guessCount(attempts)}.`
-      : `Today's Anidle: gave up after ${guessCount(attempts)}. Try the same daily puzzle.`;
-  }
-  if (practice) {
-    return solved
-      ? `I solved an Unlimited Anidle puzzle in ${guessCount(attempts)}.`
-      : `Unlimited Anidle: ${attempts}/${maxAttempts} guesses, answer revealed.`;
-  }
-  if (solved) {
-    return `I solved today's Anidle puzzle in ${guessCount(attempts)}.`;
-  }
-  return `Today's Anidle: ${attempts}/${maxAttempts} guesses, answer revealed. Try the same daily puzzle.`;
-}
-
 /** Shared by every way Anidle can end; reveals the answer. */
 export function ResultCard({
   outcome,
@@ -66,7 +48,7 @@ export function ResultCard({
   onNewPuzzle,
   newPuzzleBusy = false,
 }: ResultCardProps) {
-  const [shareMessage, setShareMessage] = useState<string | null>(null);
+  const shareDay = useShareDay();
   const solved = outcome === "solved";
   const headline = solved
     ? maxAttempts
@@ -81,25 +63,11 @@ export function ResultCard({
     Boolean(entry),
   );
 
-  const share = async () => {
-    const text = buildShareText(
-      outcome,
-      attempts,
-      maxAttempts,
-      Boolean(onNewPuzzle),
-    );
-    try {
-      if (navigator.share) {
-        await navigator.share({ text });
-      } else {
-        await navigator.clipboard.writeText(text);
-        setShareMessage("Spoiler-free share text copied.");
-      }
-    } catch (error) {
-      if (error instanceof Error && error.name !== "AbortError") {
-        setShareMessage("Share could not be opened. Your result is saved.");
-      }
-    }
+  const shareText = () => {
+    const result = { outcome, attempts, maxAttempts };
+    return onNewPuzzle
+      ? buildPracticeShareText(result)
+      : buildAnidleShareText(shareDay(), result, evaluations);
   };
 
   return (
@@ -148,14 +116,7 @@ export function ResultCard({
           </div>
         ) : null}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className="button border border-line-strong bg-panel-raised text-paper hover:bg-hover"
-          onClick={share}
-        >
-          Share result
-        </button>
+      <div className="flex flex-wrap items-start gap-2">
         {onNewPuzzle ? (
           <button
             type="button"
@@ -173,12 +134,8 @@ export function ResultCard({
             <span aria-hidden>→</span>
           </Link>
         )}
+        <ShareButton buildText={shareText} />
       </div>
-      {shareMessage ? (
-        <p role="status" className="text-sm text-muted">
-          {shareMessage}
-        </p>
-      ) : null}
     </section>
   );
 }

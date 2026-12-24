@@ -133,6 +133,7 @@ function Today({ date }: { date: string }) {
       ) : null}
 
       <DayGames
+        date={date}
         games={games}
         progress={progress}
         roundMaxima={daily?.round_max_points}

@@ -5,6 +5,8 @@ import ServiceWorkerRegistrar from "../components/ServiceWorkerRegistrar";
 import "../styles/globals.css";
 import { DailyAvailabilityProvider } from "../hooks/useDailyAvailability";
 
+// Static pages read this while building, so the image build needs SITE_URL too:
+// without it their link previews point at localhost.
 const siteUrl =
   process.env.NEXT_PUBLIC_SITE_URL ??
   process.env.SITE_URL ??
@@ -18,14 +20,22 @@ const metadataBase = (() => {
   }
 })();
 
+/** Made by scripts/render-brand.mjs. */
+const LINK_PREVIEW = {
+  url: "/og.png",
+  width: 1200,
+  height: 630,
+  alt: "GuessSenpai: daily anime puzzles",
+};
+
 export const metadata: Metadata = {
   metadataBase,
   title: {
-    default: "GuessSenpai",
+    default: "GuessSenpai · Daily anime puzzles",
     template: "%s · GuessSenpai",
   },
   description:
-    "Daily anime puzzles. Play Anidle, Poster, and more with GuessSenpai.",
+    "Two anime puzzles a day: work out the title from clues, then name it from a zoomed-in poster. New at 00:00 UTC, free, and no account needed.",
   applicationName: "GuessSenpai",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
@@ -35,13 +45,20 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
-      { url: "/icons/icon-192.svg", type: "image/svg+xml", sizes: "192x192" },
-      { url: "/icons/icon-512.svg", type: "image/svg+xml", sizes: "512x512" },
+      { url: "/favicon.ico", type: "image/x-icon", sizes: "16x16 32x32 48x48" },
+      { url: "/icons/icon-192.png", type: "image/png", sizes: "192x192" },
     ],
-    apple: "/icons/icon-192.svg",
-    shortcut: "/icons/icon-192.svg",
-    other: [{ rel: "mask-icon", url: "/icons/maskable-icon.svg" }],
+    apple: { url: "/icons/apple-touch-icon.png", sizes: "180x180" },
   },
+  // Pages set only their own title and description; Next copies those into the
+  // link preview, and the image stays the same everywhere.
+  openGraph: {
+    type: "website",
+    siteName: "GuessSenpai",
+    locale: "en_US",
+    images: [LINK_PREVIEW],
+  },
+  twitter: { card: "summary_large_image", images: [LINK_PREVIEW] },
 };
 
 export const viewport: Viewport = {

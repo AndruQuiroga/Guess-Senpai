@@ -25,12 +25,13 @@ function ArchiveDayGames({ day }: { day: DailyIdentity }) {
   const { progress } = usePuzzleProgress(day.date);
   return (
     <DayGames
+      archive
+      date={day.date}
       games={GAMES_DIRECTORY.filter(
         (game) => game.gameKey && day.available_modes.includes(game.gameKey),
       )}
       progress={progress}
       roundMaxima={day.round_max_points}
-      day={day.date}
     />
   );
 }

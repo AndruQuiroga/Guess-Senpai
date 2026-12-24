@@ -112,6 +112,20 @@ describe("Today page", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("offers to share once a headline game is finished", () => {
+    const share = () => screen.queryByRole("button", { name: "Share today" });
+    state.progress = {
+      redacted_synopsis: { completed: true, round: 3, guesses: ["a"] },
+    };
+    const { rerender } = render(<HomePage />);
+    expect(share()).toBeNull();
+    state.progress = {
+      anidle: { completed: false, gaveUp: true, round: 1, guesses: ["a"] },
+    };
+    rerender(<HomePage />);
+    expect(share()).toBeInTheDocument();
+  });
+
   it("drops the old hero copy and hidden modes", () => {
     render(<HomePage />);
     for (const text of [

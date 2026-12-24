@@ -15,6 +15,17 @@ export function utcToday(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+/** "October 1, 2026", or null when the pattern matched but no such day exists. */
+export function formatDay(date: string): string | null {
+  const day = new Date(`${date}T00:00:00Z`);
+  return Number.isNaN(day.getTime())
+    ? null
+    : new Intl.DateTimeFormat("en-US", {
+        dateStyle: "long",
+        timeZone: "UTC",
+      }).format(day);
+}
+
 /** Null when the payload is not a complete identity. */
 export function parseDailyIdentity(payload: unknown): DailyIdentity | null {
   if (!payload || typeof payload !== "object") return null;

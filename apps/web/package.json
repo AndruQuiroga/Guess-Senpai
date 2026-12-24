@@ -10,13 +10,12 @@
   },
   "dependencies": {
     "@heroicons/react": "^2.2.0",
-    "@resvg/resvg-js": "^2.6.2",
     "next": "15.5.27",
     "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "satori": "^0.10.14"
+    "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "@testing-library/jest-dom": "^6.4.2",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.5.2",

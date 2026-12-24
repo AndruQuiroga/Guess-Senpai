@@ -231,10 +231,9 @@ describe("Anidle hydration", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Share result" }));
     await waitFor(() => expect(share).toHaveBeenCalledOnce());
-    expect(
-      screen.queryByText(/Share could not be opened/),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Correct Title");
+    const [answer, shareStatus] = screen.getAllByRole("status");
+    expect(answer).toHaveTextContent("Correct Title");
+    expect(shareStatus).toBeEmptyDOMElement();
   });
 
   const finitePayload: AnidleGame = {
