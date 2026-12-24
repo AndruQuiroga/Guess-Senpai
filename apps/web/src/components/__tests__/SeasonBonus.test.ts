@@ -9,7 +9,6 @@ import {
   buildRuntimeGamesDirectory,
   getPlayableGames,
 } from "../../config/games";
-import { buildShareEvent } from "../../utils/shareText";
 
 const meta = {
   year: 2020,
@@ -141,19 +140,5 @@ describe("season bonuses", () => {
     expect(playable(false)).not.toContain("poster_modified");
     expect(playable(true)).toContain("poster_modified");
     expect(playable(true)).toContain("poster_zoomed");
-    expect(
-      buildShareEvent(
-        "2026-10-13",
-        {},
-        { includePosterModified: false },
-      ).games.some((game) => game.key === "poster_modified"),
-    ).toBe(false);
-    expect(
-      buildShareEvent(
-        "2026-10-13",
-        {},
-        { includePosterModified: true },
-      ).games.some((game) => game.key === "poster_modified"),
-    ).toBe(true);
   });
 });

@@ -12,9 +12,7 @@ interface ArchiveIndexResponse {
 }
 
 interface ArchivePageProps {
-  searchParams?: {
-    selected?: string | string[];
-  };
+  searchParams?: Promise<{ selected?: string | string[] }>;
 }
 
 function normalizeSelected(value?: string | string[]): string | undefined {
@@ -40,7 +38,7 @@ async function fetchArchiveIndex(): Promise<ArchiveIndexResponse | null> {
 export default async function ArchiveIndexPage({
   searchParams,
 }: ArchivePageProps) {
-  const selectedParam = normalizeSelected(searchParams?.selected);
+  const selectedParam = normalizeSelected((await searchParams)?.selected);
   const archiveIndex = await fetchArchiveIndex();
 
   if (!archiveIndex) {

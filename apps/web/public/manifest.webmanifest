@@ -30,7 +30,7 @@
     {
       "name": "Play today’s puzzles",
       "short_name": "Daily",
-      "url": "/games/daily",
+      "url": "/",
       "description": "Jump right into the fresh GuessSenpai lineup.",
       "icons": [
         {

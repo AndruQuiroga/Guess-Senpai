@@ -11,9 +11,10 @@ import {
   type ReactNode,
 } from "react";
 
-import { useAccount } from "./useAccount";
+import { refreshAccountStreak, useAccount } from "./useAccount";
 import type { AnidleGuessHistoryEntry } from "../types/anidle";
-import { isGameFinished } from "../utils/gameAction";
+import { utcToday } from "../utils/dailyIdentity";
+import { getGameAction, isGameFinished } from "../utils/gameAction";
 import { normalizeAnidleEvaluation } from "../utils/normalizeAnidleEvaluation";
 import type {
   DailyProgress,
@@ -34,11 +35,13 @@ export type {
 const STORAGE_KEY = "guesssenpai-progress";
 const STORAGE_KEY_PREFIX = `${STORAGE_KEY}:`;
 const COOKIE_KEY = "guesssenpai-progress";
-const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 60; // 60 days
-const COOKIE_MAX_DAYS = 45;
+/** Set once a signed-in player declines a guest record; never asks again. */
+const GUEST_DECLINED_PREFIX = "guesssenpai-guest-declined:";
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:8000";
 const FLUSH_DELAY_MS = 1000;
 const RETRY_DELAY_MS = 5000;
+/** Browsers refuse keepalive requests whose body is over 64 KiB. */
+const KEEPALIVE_MAX_BYTES = 60_000;
 
 interface PersistedDailyState {
   progress: DailyProgress;
@@ -50,6 +53,13 @@ type UsePuzzleProgressValue = {
   refresh: () => Promise<RefreshResult>;
   isRefreshing: boolean;
   refreshError: ProgressFetchError | null;
+  /**
+   * Today's games played on this device while signed out that the signed-in
+   * account has not finished; null when there is nothing to offer.
+   */
+  guestGames: DailyProgress | null;
+  acceptGuestGames: () => void;
+  declineGuestGames: () => void;
 };
 
 interface PuzzleProgressContextValue {
@@ -83,8 +93,6 @@ export interface RefreshResult {
   progress?: DailyProgress;
   error?: ProgressFetchError;
 }
-
-const EMPTY_STATE: PersistedDailyState = { progress: {} };
 
 function stableStringify(value: unknown): string {
   if (value === undefined) {
@@ -704,99 +712,41 @@ function writeLocalStorageState(date: string, value: PersistedDailyState) {
   }
 }
 
-function readProgressCookie(): StorageShape {
-  if (typeof document === "undefined") {
-    return {};
-  }
+/**
+ * Progress used to be copied into a cookie that went out with every request.
+ * Move what only the cookie still holds into localStorage, then expire it.
+ */
+function takeProgressCookie(): StorageShape {
+  if (typeof document === "undefined") return {};
+  const target = document.cookie
+    .split("; ")
+    .find((entry) => entry.startsWith(`${COOKIE_KEY}=`));
+  if (!target) return {};
 
-  const all = document.cookie ? document.cookie.split("; ") : [];
-  const target = all.find((entry) => entry.startsWith(`${COOKIE_KEY}=`));
-  if (!target) {
-    return {};
-  }
-
-  const [, rawValue] = target.split("=");
-  if (!rawValue) {
-    return {};
-  }
-
+  let store: StorageShape = {};
   try {
-    const decoded = decodeURIComponent(rawValue);
-    const parsed = JSON.parse(decoded) as StorageShape;
-    if (parsed && typeof parsed === "object") {
-      return parsed;
-    }
+    const parsed = JSON.parse(
+      decodeURIComponent(target.slice(COOKIE_KEY.length + 1)),
+    ) as StorageShape;
+    if (parsed && typeof parsed === "object") store = parsed;
   } catch (error) {
     console.warn("Failed to parse puzzle progress cookie", error);
   }
-  return {};
-}
-
-function writeProgressCookie(store: StorageShape) {
-  if (typeof document === "undefined") return;
-  try {
-    const serialized = encodeURIComponent(JSON.stringify(store));
-    document.cookie = `${COOKIE_KEY}=${serialized}; path=/; max-age=${COOKIE_MAX_AGE_SECONDS}; samesite=lax`;
-  } catch (error) {
-    console.warn("Failed to persist puzzle progress cookie", error);
+  for (const [key, entry] of Object.entries(store)) {
+    const state = normalizePersistedState(entry);
+    if (state && !readLocalStorageState(key))
+      writeLocalStorageState(key, state);
   }
-}
-
-function readCookieState(date: string): PersistedDailyState | null {
-  if (typeof document === "undefined" || !date) {
-    return null;
-  }
-  const store = readProgressCookie();
-  const entry = store[date];
-  if (!entry || typeof entry !== "object") {
-    return null;
-  }
-  const record = entry as Record<string, unknown>;
-  if ("progress" in record) {
-    return {
-      progress: normalizeProgress(record.progress),
-    };
-  }
-  return {
-    progress: normalizeProgress(entry),
-  };
-}
-
-function writeCookieState(date: string, value: PersistedDailyState) {
-  if (typeof document === "undefined" || !date) return;
-  const store = readProgressCookie();
-  if (Object.keys(value.progress).length === 0) {
-    delete store[date];
-  } else {
-    store[date] = {
-      progress: { ...value.progress },
-    };
-  }
-  const keys = Object.keys(store)
-    .filter((key) => typeof key === "string" && key)
-    .sort((a, b) => (a > b ? -1 : 1));
-  if (keys.length > COOKIE_MAX_DAYS) {
-    for (const staleKey of keys.slice(COOKIE_MAX_DAYS)) {
-      delete store[staleKey];
-    }
-  }
-  writeProgressCookie(store);
+  document.cookie = `${COOKIE_KEY}=; path=/; max-age=0; samesite=lax`;
+  return store;
 }
 
 function readStoredState(date: string): PersistedDailyState {
-  const localState = readLocalStorageState(date);
-  if (localState) {
-    return cloneState(localState);
-  }
-
-  const cookieState = readCookieState(date);
-  if (cookieState) {
-    // Keep localStorage in sync when available.
-    writeLocalStorageState(date, cookieState);
-    return cloneState(cookieState);
-  }
-
-  return cloneState(EMPTY_STATE);
+  const cookie = takeProgressCookie();
+  // The cookie entry only matters here when localStorage is unavailable.
+  return cloneState(
+    readLocalStorageState(date) ?? normalizePersistedState(cookie[date]),
+  );
 }
 
 /** Same-tab signal so read-only views (navigation) can follow progress writes. */
@@ -807,10 +757,14 @@ function notifyStoredProgressChanged() {
   window.dispatchEvent(new Event(PROGRESS_CHANGED_EVENT));
 }
 
-function writeStoredState(date: string, value: PersistedDailyState) {
-  if (!date) return;
-  writeLocalStorageState(date, value);
-  writeCookieState(date, value);
+/** Guest records have no owner suffix; account records are kept apart. */
+function progressStorageKey(
+  date: string,
+  puzzleId: string,
+  rulesVersion: string,
+  userId: number | null,
+): string {
+  return `${date}:${puzzleId}:v${rulesVersion}${userId === null ? "" : `:user:${userId}`}`;
 }
 
 // A sync response must never replace a more advanced local game. Keep whole
@@ -849,6 +803,41 @@ export function mergeProgress(
   return merged;
 }
 
+function isGuestRecordDeclined(storageKey: string): boolean {
+  try {
+    return (
+      window.localStorage.getItem(`${GUEST_DECLINED_PREFIX}${storageKey}`) !==
+      null
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Guest games worth offering: played, and not finished in the account. */
+function guestGamesMissingFrom(
+  account: DailyProgress,
+  guest: DailyProgress,
+): DailyProgress | null {
+  const merged = mergeProgress(account, guest);
+  const missing = Object.entries(merged).filter(
+    ([key, entry]) =>
+      entry !== account[key as GameKey] &&
+      !isGameFinished(account[key as GameKey]) &&
+      (isGameFinished(entry) || getGameAction(entry) === "resume"),
+  );
+  return missing.length > 0 ? Object.fromEntries(missing) : null;
+}
+
+/** Identifies which games are finished, to notice when that changes. */
+function finishedGames(progress: DailyProgress): string {
+  return Object.entries(progress)
+    .filter(([, entry]) => isGameFinished(entry))
+    .map(([key]) => key)
+    .sort()
+    .join();
+}
+
 function usePuzzleProgressController(
   date: string,
   initialProgress?: DailyProgress | null,
@@ -859,7 +848,8 @@ function usePuzzleProgressController(
 ): UsePuzzleProgressValue {
   // Guest keys retain the first shared-daily format. Account state is isolated;
   // unowned records are never silently imported into a signed-in account.
-  const storageKey = `${date}:${puzzleId}:v${rulesVersion}${userId === null ? "" : `:user:${userId}`}`;
+  const guestKey = progressStorageKey(date, puzzleId, rulesVersion, null);
+  const storageKey = progressStorageKey(date, puzzleId, rulesVersion, userId);
   const [state, setState] = useState<PersistedDailyState>(() => ({
     progress: {},
   }));
@@ -868,19 +858,34 @@ function usePuzzleProgressController(
   const [refreshError, setRefreshError] = useState<ProgressFetchError | null>(
     null,
   );
+  const [guestGames, setGuestGames] = useState<DailyProgress | null>(null);
   const generation = useRef(0);
   const active = useRef(false);
   const pending = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flushing = useRef(false);
-  const flushRef = useRef<() => Promise<void>>(async () => {});
+  /** Finished games the server is known to have. */
+  const syncedFinished = useRef("");
+  const flushRef = useRef<(leaving?: boolean) => Promise<void>>(async () => {});
   const abortRef = useRef<AbortController | null>(null);
+
+  // Another tab may have saved since this one loaded, so every write starts
+  // from what is stored now.
+  const latestProgress = useCallback(
+    () =>
+      mergeProgress(
+        readStoredState(storageKey).progress,
+        stateRef.current.progress,
+        true,
+      ),
+    [storageKey],
+  );
 
   const persist = useCallback(
     (progress: DailyProgress) => {
       const next = { progress };
       stateRef.current = next;
-      writeStoredState(storageKey, next);
+      writeLocalStorageState(storageKey, next);
       setState(next);
       notifyStoredProgressChanged();
     },
@@ -898,47 +903,80 @@ function usePuzzleProgressController(
     [userId],
   );
 
-  const flush = useCallback(async () => {
-    if (
-      !active.current ||
-      userId === null ||
-      !pending.current ||
-      flushing.current
-    )
-      return;
-    const version = generation.current;
-    flushing.current = true;
-    pending.current = false;
-    try {
-      const response = await fetch(`${API_BASE}/puzzles/progress`, {
-        method: "PUT",
-        credentials: "include",
-        signal: abortRef.current?.signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          date,
-          puzzle_id: puzzleId,
-          rules_version: rulesVersion,
-          account_user_id: userId,
-          progress: stateRef.current.progress,
-        }),
+  const flush = useCallback(
+    async (leaving = false) => {
+      if (
+        !active.current ||
+        userId === null ||
+        !pending.current ||
+        (flushing.current && !leaving)
+      )
+        return;
+      const version = generation.current;
+      const sent = stateRef.current.progress;
+      const body = JSON.stringify({
+        date,
+        puzzle_id: puzzleId,
+        rules_version: rulesVersion,
+        account_user_id: userId,
+        progress: sent,
       });
-      if (!response.ok) throw new Error("Progress sync failed. Please retry.");
-      if (active.current && version === generation.current)
-        setRefreshError(null);
-    } catch (error) {
-      if (active.current && version === generation.current) {
-        pending.current = true;
-        setRefreshError(error as ProgressFetchError);
+      flushing.current = true;
+      pending.current = false;
+      try {
+        // Not aborted on unmount: the server refuses it if the cookies have
+        // moved on to an account other than account_user_id.
+        const response = await fetch(`${API_BASE}/puzzles/progress`, {
+          method: "PUT",
+          credentials: "include",
+          keepalive: new Blob([body]).size <= KEEPALIVE_MAX_BYTES,
+          headers: { "Content-Type": "application/json" },
+          body,
+        });
+        if (!response.ok)
+          throw new Error("Progress sync failed. Please retry.");
+        const finished = finishedGames(sent);
+        if (finished !== syncedFinished.current) {
+          syncedFinished.current = finished;
+          void refreshAccountStreak(userId);
+        }
+        if (active.current && version === generation.current)
+          setRefreshError(null);
+      } catch (error) {
+        if (active.current && version === generation.current) {
+          pending.current = true;
+          setRefreshError(error as ProgressFetchError);
+        }
+      } finally {
+        if (version === generation.current) {
+          flushing.current = false;
+          if (pending.current) scheduleFlush(RETRY_DELAY_MS);
+        }
       }
-    } finally {
-      if (version === generation.current) {
-        flushing.current = false;
-        if (pending.current) scheduleFlush(RETRY_DELAY_MS);
-      }
-    }
-  }, [date, puzzleId, rulesVersion, userId, scheduleFlush]);
+    },
+    [date, puzzleId, rulesVersion, userId, scheduleFlush],
+  );
   flushRef.current = flush;
+
+  const flushNow = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    void flushRef.current(true);
+  }, []);
+
+  // Phones often kill a page without another event after it is hidden.
+  useEffect(() => {
+    if (!enabled || userId === null) return;
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flushNow();
+    };
+    window.addEventListener("pagehide", flushNow);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flushNow);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [enabled, userId, flushNow]);
 
   const refresh = useCallback(async (): Promise<RefreshResult> => {
     if (!enabled || !date || !active.current) return { success: false };
@@ -975,8 +1013,14 @@ function usePuzzleProgressController(
       if (!active.current || version !== generation.current)
         return { success: false };
       const remote = normalizeProgress(payload.progress);
-      const progress = mergeProgress(stateRef.current.progress, remote);
+      const progress = mergeProgress(latestProgress(), remote);
       persist(progress);
+      syncedFinished.current = finishedGames(remote);
+      setGuestGames(
+        date === utcToday() && !isGuestRecordDeclined(storageKey)
+          ? guestGamesMissingFrom(progress, readStoredState(guestKey).progress)
+          : null,
+      );
       if (stableStringify(progress) !== stableStringify(remote)) {
         pending.current = true;
         scheduleFlush();
@@ -990,7 +1034,48 @@ function usePuzzleProgressController(
       if (active.current && version === generation.current)
         setIsRefreshing(false);
     }
-  }, [date, puzzleId, rulesVersion, userId, enabled, persist, scheduleFlush]);
+  }, [
+    date,
+    puzzleId,
+    rulesVersion,
+    userId,
+    enabled,
+    guestKey,
+    storageKey,
+    latestProgress,
+    persist,
+    scheduleFlush,
+  ]);
+
+  const acceptGuestGames = useCallback(() => {
+    if (!active.current || userId === null) return;
+    setGuestGames(null);
+    const account = latestProgress();
+    const missing = guestGamesMissingFrom(
+      account,
+      readStoredState(guestKey).progress,
+    );
+    if (missing) {
+      persist(mergeProgress(account, missing));
+      pending.current = true;
+      flushNow();
+    }
+    // The account's own record now holds these games and retries the upload by
+    // itself. Drop the guest copy so a second account can't claim it, unless
+    // the browser refused to store the account's record.
+    const saved = readStoredState(storageKey).progress;
+    if (!missing || !guestGamesMissingFrom(saved, missing))
+      writeLocalStorageState(guestKey, { progress: {} });
+  }, [userId, guestKey, storageKey, latestProgress, persist, flushNow]);
+
+  const declineGuestGames = useCallback(() => {
+    setGuestGames(null);
+    try {
+      window.localStorage.setItem(`${GUEST_DECLINED_PREFIX}${storageKey}`, "1");
+    } catch (error) {
+      console.warn("Failed to remember the guest results answer", error);
+    }
+  }, [storageKey]);
 
   useEffect(() => {
     if (!enabled || !date) return;
@@ -1013,8 +1098,8 @@ function usePuzzleProgressController(
       timer.current = null;
       pending.current = false;
       flushing.current = false;
-      // Local state is already durable. Do not send on unmount: cookies may
-      // now belong to another account. Next hydration retries this owner's data.
+      // Local state is already durable. Nothing new is sent on unmount; the
+      // next hydration retries this owner's data.
     };
   }, [enabled, date, storageKey, refresh]);
 
@@ -1028,19 +1113,24 @@ function usePuzzleProgressController(
       )
         return;
       const progress = mergeProgress(
-        stateRef.current.progress,
+        latestProgress(),
         { [game]: normalized },
         true,
       );
+      const justFinished =
+        isGameFinished(progress[game]) &&
+        !isGameFinished(stateRef.current.progress[game]);
       if (
         stableStringify(progress) === stableStringify(stateRef.current.progress)
       )
         return;
       persist(progress);
       pending.current = true;
-      scheduleFlush();
+      // A finished game decides the streak, so it doesn't wait for the batch.
+      if (justFinished) flushNow();
+      else scheduleFlush();
     },
-    [enabled, persist, scheduleFlush],
+    [enabled, latestProgress, persist, scheduleFlush, flushNow],
   );
 
   return {
@@ -1049,6 +1139,9 @@ function usePuzzleProgressController(
     refresh,
     isRefreshing,
     refreshError,
+    guestGames,
+    acceptGuestGames,
+    declineGuestGames,
   };
 }
 
@@ -1109,7 +1202,12 @@ export function useStoredDailyProgress(
   const userId = account.authenticated ? (account.user?.id ?? null) : null;
   const ready = Boolean(daily) && (!loading || resolved);
   const storageKey = daily
-    ? `${daily.date}:${daily.puzzle_id}:v${daily.rules_version}${userId === null ? "" : `:user:${userId}`}`
+    ? progressStorageKey(
+        daily.date,
+        daily.puzzle_id,
+        daily.rules_version,
+        userId,
+      )
     : "";
   const [progress, setProgress] = useState<DailyProgress | null>(null);
 

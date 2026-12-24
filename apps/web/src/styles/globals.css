@@ -4,8 +4,6 @@
 @tailwind components;
 @tailwind utilities;
 
-@import "./streak.css";
-
 :root {
   color-scheme: dark;
 

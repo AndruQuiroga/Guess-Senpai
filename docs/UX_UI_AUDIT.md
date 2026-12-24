@@ -334,3 +334,9 @@ three poster effects, buying clarity, bonus scoring and reload recovery. Fixed
 the cramped mid-width poster layout. Public upstream smoke separately verified
 real poster data and matching second-season opening identity. Full production
 visual QA remains pending; no production data was changed.
+
+## One Today page (2026-12-24)
+
+`/games` and `/games/daily` now redirect to Today, and the old daily page was
+deleted. That closes two findings above: the notification opt-in card that
+overpromised, and the share composer that showed a cancelled share as a failure.

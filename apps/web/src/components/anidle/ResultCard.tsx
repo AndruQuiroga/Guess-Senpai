@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import type { AnidleGuessEvaluation } from "../../types/anidle";
 import { getPuzzleTitleFromSlug } from "../../utils/puzzleTitles";
+import { useNextPuzzleLink } from "../NextPuzzleButton";
 import { evaluationTones, TONE_SWATCH } from "./tiles";
 
 interface ResultCardProps {
@@ -60,6 +61,7 @@ export function ResultCard({
       : `Solved in ${attempts} ${attempts === 1 ? "attempt" : "attempts"}`
     : "Out of guesses";
   const nextTitle = getPuzzleTitleFromSlug(nextSlug);
+  const nextLink = useNextPuzzleLink(nextSlug);
   const rows = evaluations.filter((entry): entry is AnidleGuessEvaluation =>
     Boolean(entry),
   );
@@ -146,11 +148,8 @@ export function ResultCard({
             <span aria-hidden>→</span>
           </button>
         ) : (
-          <Link
-            href={nextSlug ? `/games/${nextSlug}` : "/"}
-            className="button button-primary"
-          >
-            {nextSlug ? "Next puzzle" : "Back to Today"}
+          <Link href={nextLink.href} className="button button-primary">
+            {nextSlug ? "Next puzzle" : nextLink.label}
             {nextTitle ? <span className="sr-only">: {nextTitle}</span> : null}
             <span aria-hidden>→</span>
           </Link>

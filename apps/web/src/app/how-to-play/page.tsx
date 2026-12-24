@@ -159,6 +159,10 @@ export default function HowToPlayPage() {
           </h2>
           <ul className="list-disc space-y-3 pl-6 text-base leading-relaxed text-muted marker:text-signal-text">
             <li>
+              Your daily score adds up Anidle and Poster Zoomed. The games under
+              More puzzles each keep their own score.
+            </li>
+            <li>
               Most daily modes are worth up to 3,000 points. Guess the Opening
               can earn up to 4,200 with bonuses. The maximum reflects the
               metadata available for your rounds; older saved scores are kept.

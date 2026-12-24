@@ -7,7 +7,7 @@ import { useDailyAvailability } from "../hooks/useDailyAvailability";
 import { DailyNotReady } from "./DailyNotReady";
 
 /** Not-ready state for server-rendered pages: reloads their data in place. */
-export function GameNotReady({ heading = null }: { heading?: string | null }) {
+export function GameNotReady() {
   const router = useRouter();
   const { published, refresh } = useDailyAvailability();
 
@@ -23,7 +23,7 @@ export function GameNotReady({ heading = null }: { heading?: string | null }) {
 
   return (
     <DailyNotReady
-      heading={heading}
+      heading={null}
       onReady={() => {
         void refresh();
         router.refresh();

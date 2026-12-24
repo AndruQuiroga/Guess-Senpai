@@ -1,8 +1,13 @@
 import Link from "next/link";
-import { cookies } from "next/headers";
+import { notFound, redirect } from "next/navigation";
 
-import Daily from "../../../components/Daily";
-import { DailyPuzzleResponse } from "../../../types/puzzles";
+import {
+  DATE_PATTERN,
+  parseDailyIdentity,
+  utcToday,
+  type DailyIdentity,
+} from "../../../utils/dailyIdentity";
+import { ArchiveDay } from "./ArchiveDay";
 
 const API_BASE =
   process.env.API_BASE_URL ||
@@ -14,11 +19,7 @@ interface Props {
 }
 
 function formatDate(date: string): string {
-  const parsed = new Date(`${date}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime())) {
-    return date;
-  }
-  return parsed.toLocaleDateString(undefined, {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en", {
     weekday: "long",
     month: "long",
     day: "numeric",
@@ -27,56 +28,65 @@ function formatDate(date: string): string {
   });
 }
 
-async function fetchArchivedPuzzle(
+/** The day's metadata, "missing" when it has no set, or "error". */
+async function fetchDay(
   date: string,
-): Promise<DailyPuzzleResponse | null> {
+): Promise<DailyIdentity | "missing" | "error"> {
   try {
-    const cookieStore = await cookies();
-    const sessionCookie = cookieStore.get("guesssenpai_session");
-    const headers = sessionCookie
-      ? { cookie: `guesssenpai_session=${sessionCookie.value}` }
-      : undefined;
-    const response = await fetch(`${API_BASE}/puzzles/today?d=${date}`, {
+    const response = await fetch(`${API_BASE}/puzzles/availability?d=${date}`, {
       cache: "no-store",
-      headers,
     });
-    if (!response.ok) {
-      return null;
-    }
-    return (await response.json()) as DailyPuzzleResponse;
+    if (response.status === 404 || response.status === 400) return "missing";
+    if (!response.ok) return "error";
+    const payload: unknown = await response.json();
+    if ((payload as { published?: unknown } | null)?.published === false)
+      return "missing";
+    const day = parseDailyIdentity(payload);
+    return day?.date === date ? day : "error";
   } catch (error) {
-    console.error("Failed to fetch archive", error);
-    return null;
+    console.error("Failed to fetch archive day", error);
+    return "error";
   }
 }
 
-export default async function ArchivePage({ params }: Props) {
+export default async function ArchiveDayPage({ params }: Props) {
   const { date } = await params;
-  const data = await fetchArchivedPuzzle(date);
-  const formattedDate = formatDate(date);
-  const archiveHref = `/archive?selected=${encodeURIComponent(date)}`;
+  if (!DATE_PATTERN.test(date)) notFound();
+  if (date === utcToday()) redirect("/");
+  const day = await fetchDay(date);
+  if (day === "missing") notFound();
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <nav className="flex items-center gap-2 text-sm text-muted">
-          <Link
-            href={archiveHref}
-            className="font-medium text-muted transition hover:text-paper focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-          >
-            Archive
-          </Link>
-          <span className="text-muted">/</span>
-          <span className="font-semibold text-paper">{formattedDate}</span>
-        </nav>
+      <header className="space-y-1">
         <Link
-          href={archiveHref}
-          className="inline-flex items-center gap-2 rounded-full border border-line-strong bg-panel-raised px-4 py-2 text-sm font-medium text-muted transition hover:border-signal hover:bg-signal-soft hover:text-paper focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          href={`/archive?selected=${date}`}
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-muted hover:text-paper"
         >
-          ← Back to archive index
+          ← Archive
         </Link>
-      </div>
-      <Daily data={data} />
+        <h1 className="font-display text-3xl font-bold tracking-tight text-paper">
+          {day === "error" ? "Archive" : formatDate(date)}
+        </h1>
+        {day === "error" ? null : (
+          <p className="text-base text-muted">
+            Past days are just for fun and don&apos;t count for your streak.
+          </p>
+        )}
+      </header>
+      {day === "error" ? (
+        <div className="panel flex flex-col items-start gap-4 p-6">
+          <p className="text-base text-muted">
+            Couldn&apos;t load this day&apos;s puzzles. Your saved progress is
+            kept.
+          </p>
+          <a href={`/archive/${date}`} className="button button-primary">
+            Try again
+          </a>
+        </div>
+      ) : (
+        <ArchiveDay day={day} />
+      )}
     </div>
   );
 }

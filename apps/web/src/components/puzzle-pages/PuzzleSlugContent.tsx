@@ -7,6 +7,7 @@ import type { GameKey, GameProgress } from "../../types/progress";
 import { usePuzzleProgress } from "../../hooks/usePuzzleProgress";
 import { useAccount } from "../../hooks/useAccount";
 import { useUserPreferences } from "../../hooks/useUserPreferences";
+import { pickNextGame } from "../../utils/nextGame";
 import { PlaceholderPuzzlePage } from "./PlaceholderPuzzlePage";
 import { AnidlePage } from "./AnidlePage";
 import { CharacterSilhouettePage } from "./CharacterSilhouettePage";
@@ -80,21 +81,10 @@ export function PuzzleSlugContent({ data, slug }: Props) {
     [recordGame],
   );
 
-  const nextSlug = useMemo(() => {
-    for (const entry of availablePuzzles) {
-      if (entry.slug === slug.slug) {
-        continue;
-      }
-      const key = entry.gameKey;
-      if (!key) {
-        continue;
-      }
-      if (!progress[key]?.completed) {
-        return entry.slug;
-      }
-    }
-    return null;
-  }, [availablePuzzles, progress, slug.slug]);
+  const nextSlug = useMemo(
+    () => pickNextGame(availablePuzzles, progress, slug.slug),
+    [availablePuzzles, progress, slug.slug],
+  );
 
   if (!data) {
     return (
