@@ -401,7 +401,8 @@ Unlimited Anidle has a "Pick from" toggle: Popular anime (default) or My
 AniList list. `GET /puzzles/anidle/practice?source=list` needs a session
 (401 otherwise) and draws from the player's COMPLETED, CURRENT, REPEATING,
 PAUSED and DROPPED entries, never PLANNING or adult titles. It returns 404
-when no entries qualify and 502 when the list cannot be read. Lists are
+when no entries qualify, 403 when AniList won't show the list (a private or
+deleted profile) and 502 when AniList fails. Lists are
 cached per user for an hour (`_fetch_user_lists`). The choice is stored in
 the browser. Daily sets stay shared; the engine's other user-context branches
 remain unused. Signed-in list play has not been checked against live AniList
@@ -423,8 +424,9 @@ Any other failure makes `GET /puzzles/today` answer 503 with `Retry-After`
 (`DailyPuzzleUnavailable`). Simultaneous requests share one build per process.
 `GET /puzzles/availability` reports no modes while `published` is false; the web
 app then hides the daily games and shows `DailyNotReady`, which asks for today's
-set (that request is what builds it) and keeps retrying. There is still no
-scheduled publisher: the first visitor of the day triggers generation.
+set (that request is what builds it) and keeps retrying. The API's
+daily publisher (`services/daily_publisher.py`) normally builds the set first,
+just after 00:00 UTC.
 
 The API image starts against a database revision it does not know, for rollback
 (`core/production.py`, `infra/README.md`).

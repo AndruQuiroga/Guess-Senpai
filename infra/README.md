@@ -12,8 +12,12 @@ GitHub Actions deployed the app, as is `deploy-portainer.ps1`. Don't use either.
 Merge to `main` on Stache Hub, then run `scripts/stache release guesssenpai` in
 `stache-infra` from WSL. It tests, builds, deploys, checks the site and goes back
 by itself if a check fails. `--plan` shows what would go out, `--rollback` returns
-to the previous release. Back up first when a release has a migration:
-`scripts/stache backup run guesssenpai/db --force`.
+to the previous release.
+
+A release with a migration (a change in `apps/api/alembic`) is different: it
+needs `--migrations-reviewed` and backs the database up first. If the site check
+then fails, it does **not** go back by itself. Fix it, or go back with
+`--rollback --migrations-reviewed`.
 
 ## Start, migrations and rollback
 
