@@ -13,6 +13,7 @@ import {
 
 import { useAccount } from "./useAccount";
 import type { AnidleGuessHistoryEntry } from "../types/anidle";
+import { isGameFinished } from "../utils/gameAction";
 import { normalizeAnidleEvaluation } from "../utils/normalizeAnidleEvaluation";
 import type {
   DailyProgress,
@@ -565,6 +566,10 @@ function normalizeGameProgressEntry(value: unknown): GameProgress | null {
     normalized.hintsRevealed = hintsRevealed;
   }
 
+  if ((recordEntries["gaveUp"] ?? recordEntries["gave_up"]) === true) {
+    normalized.gaveUp = true;
+  }
+
   return normalized;
 }
 
@@ -818,6 +823,7 @@ export function mergeProgress(
   const merged = { ...local };
   const rank = (entry: GameProgress) => [
     Number(entry.completed),
+    Number(isGameFinished(entry)),
     entry.round,
     entry.rounds?.filter((round) => round.completed).length ?? 0,
     entry.guesses.length +

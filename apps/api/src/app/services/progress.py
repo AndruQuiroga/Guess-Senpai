@@ -69,6 +69,8 @@ def _deserialize_progress(raw: Any) -> Dict[str, GameProgressPayload]:
                 fallback_payload["hintsRevealed"] = value.get("hintsRevealed")
             if "anidleHints" in value:
                 fallback_payload["anidleHints"] = value.get("anidleHints")
+            if "gaveUp" in value:
+                fallback_payload["gaveUp"] = value.get("gaveUp")
         try:
             progress[key] = GameProgressPayload.model_validate(fallback_payload)
         except Exception:
@@ -98,9 +100,9 @@ async def load_daily_progress(user_id: int, day: date, puzzle_id: str | None = N
     return DailyProgressPayload(date=day, puzzle_id=puzzle_id, rules_version=rules_version, progress=progress)
 
 
-def _progress_rank(value: GameProgressPayload) -> tuple[int, int, int, int]:
+def _progress_rank(value: GameProgressPayload) -> tuple[int, int, int, int, int]:
     rounds = value.rounds or []
-    return (int(value.completed), value.round,
+    return (int(value.completed), int(value.is_finished), value.round,
             sum(int(bool(item.completed)) for item in rounds),
             len(value.guesses) + sum(len(item.guesses) for item in rounds))
 

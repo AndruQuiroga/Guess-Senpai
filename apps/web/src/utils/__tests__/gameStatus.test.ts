@@ -22,7 +22,9 @@ describe("getGameStatus", () => {
       new: "New",
       "in-progress": "In progress",
       solved: "Solved",
+      finished: "Finished",
       "out-of-guesses": "Out of guesses",
+      "gave-up": "Gave up",
     });
   });
 });

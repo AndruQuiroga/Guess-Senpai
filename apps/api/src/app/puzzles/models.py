@@ -511,6 +511,20 @@ class GameProgressPayload(BaseModel):
         validation_alias=AliasChoices("anidle_hints", "anidleHints"),
         serialization_alias="anidleHints",
     )
+    # Anidle ended by the player: the answer is shown and it never counts as solved.
+    gave_up: Optional[bool] = Field(
+        default=None,
+        validation_alias=AliasChoices("gave_up", "gaveUp"),
+        serialization_alias="gaveUp",
+    )
+
+    @property
+    def is_finished(self) -> bool:
+        """Solved, out of guesses, or given up. Mirrors `getGameOutcome` in the web app."""
+        out_of_guesses = (
+            self.attempt_limit is not None and len(self.anidle_history or []) >= self.attempt_limit
+        )
+        return self.completed or bool(self.gave_up) or out_of_guesses
 
     @model_validator(mode="after")
     def _normalize(self) -> "GameProgressPayload":

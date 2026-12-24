@@ -22,7 +22,9 @@ const STATUS_GLYPH: Record<GameStatus, string> = {
   new: "○",
   "in-progress": "◐",
   solved: "✓",
+  finished: "✓",
   "out-of-guesses": "✕",
+  "gave-up": "✕",
 };
 
 function Wordmark({ className = "" }: { className?: string }) {

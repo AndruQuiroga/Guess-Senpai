@@ -91,6 +91,22 @@ class DailyProgress(Base):
     user: Mapped[User] = relationship(back_populates="daily_progress_entries")
 
 
+class DailyCompletion(Base):
+    """The first time a player finished any game of a day, on that day.
+
+    Written once and never changed, apart from progress, so that new rules or a
+    regenerated set cannot take a streak away.
+    """
+
+    __tablename__ = "daily_completions"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    puzzle_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    first_completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class DailyPuzzleSet(Base):
     __tablename__ = "daily_puzzle_sets"
 
@@ -100,6 +116,8 @@ class DailyPuzzleSet(Base):
     content: Mapped[Dict[str, object]] = mapped_column(JSON, nullable=False)
     available_modes: Mapped[List[str]] = mapped_column(JSON, nullable=False)
     published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # When the day was posted to Discord; empty if it never was.
+    announced_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Streak(Base):

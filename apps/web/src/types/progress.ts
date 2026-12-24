@@ -52,6 +52,8 @@ export interface GameProgress {
   hintsRevealed?: number;
   /** Anidle clue types bought (genres, year, synopsis), each priced. */
   anidleHints?: string[];
+  /** Anidle ended by the player: finished, but never a solve. */
+  gaveUp?: boolean;
 }
 
 export type DailyProgress = Partial<Record<GameKey, GameProgress>>;

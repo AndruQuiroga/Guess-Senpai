@@ -4,14 +4,18 @@ const GLYPH: Record<GameStatus, string> = {
   new: "○",
   "in-progress": "◐",
   solved: "✓",
+  finished: "✓",
   "out-of-guesses": "✕",
+  "gave-up": "✕",
 };
 
 const TONE: Record<GameStatus, string> = {
   new: "text-muted",
   "in-progress": "text-signal",
   solved: "text-correct",
+  finished: "text-paper",
   "out-of-guesses": "text-wrong-ink",
+  "gave-up": "text-wrong-ink",
 };
 
 /** Glyph plus text; colour only reinforces the label. */

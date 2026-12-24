@@ -59,6 +59,19 @@ export interface GameDirectoryEntry {
   preview: GamePreviewContent;
 }
 
+/**
+ * The daily: these two lead Today and are the only ones in the daily score.
+ * Every other daily mode sits under "More puzzles" with its own score.
+ */
+export const HEADLINE_GAME_KEYS: readonly GameKey[] = [
+  "anidle",
+  "poster_zoomed",
+];
+
+export function isHeadlineGame(key?: GameKey | null): boolean {
+  return Boolean(key) && HEADLINE_GAME_KEYS.includes(key as GameKey);
+}
+
 export const GAMES_DIRECTORY: GameDirectoryEntry[] = [
   {
     slug: "anidle",
