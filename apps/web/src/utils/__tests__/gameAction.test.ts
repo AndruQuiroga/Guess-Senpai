@@ -16,6 +16,16 @@ describe("daily game actions", () => {
     ).toBe("resume");
   });
 
+  it("shows Resume after giving up on a first round without a guess", () => {
+    expect(
+      getGameAction({
+        completed: false,
+        guesses: [],
+        rounds: [{ guesses: [], points: 0, completed: true }, { guesses: [] }],
+      }),
+    ).toBe("resume");
+  });
+
   it("shows Results for completed progress", () => {
     expect(getGameAction({ completed: true, guesses: ["Correct"] })).toBe(
       "results",

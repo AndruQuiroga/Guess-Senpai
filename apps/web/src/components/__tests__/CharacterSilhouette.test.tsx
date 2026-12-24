@@ -8,8 +8,22 @@ import type {
   CharacterSilhouetteGame,
 } from "../../types/puzzles";
 
+// What the title list shows; tests can swap it or take search offline.
+const search = vi.hoisted(() => ({
+  suggestions: [
+    { id: 100, title: "Code Geass" },
+    { id: 200, title: "FMA" },
+  ],
+  error: null as string | null,
+}));
 vi.mock("../../hooks/useTitleSuggestions", () => ({
-  useTitleSuggestions: () => ({ suggestions: [], loading: false, error: null }),
+  useTitleSuggestions: () => ({
+    suggestions: search.error ? [] : search.suggestions,
+    loading: false,
+    error: search.error,
+    pending: false,
+    searchNow: () => undefined,
+  }),
 }));
 
 const verifyGuessMock = vi.hoisted(() => vi.fn());
@@ -64,7 +78,11 @@ const payload: CharacterSilhouetteGame = {
 };
 
 describe("CharacterSilhouette check-all rounds", () => {
-  afterEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    search.error = null;
+  });
 
   it("starts on round 1 with every card shadowed, not revealed", () => {
     render(
@@ -178,7 +196,7 @@ describe("CharacterSilhouette check-all rounds", () => {
 
     // Card 1 fully right (500 of 500), card 2 wrong.
     expect(await screen.findByText("+500")).toBeInTheDocument();
-    expect(verifyGuessMock).toHaveBeenCalledWith(100, "Code Geass", undefined, {
+    expect(verifyGuessMock).toHaveBeenCalledWith(100, "Code Geass", 100, {
       characterGuess: "Lelouch",
       characterId: null,
       targetCharacterId: 1,
@@ -199,6 +217,81 @@ describe("CharacterSilhouette check-all rounds", () => {
     expect(first).toHaveTextContent("Correct: Code Geass");
     const last = progress.mock.calls.at(-1)?.[0] as GameProgress;
     expect(last.rounds?.[0]).toMatchObject({ completed: true, points: 500 });
+  });
+
+  const field = (name: string, card: number) =>
+    screen.getAllByRole("combobox", { name })[card];
+  const type = (name: string, card: number, value: string) =>
+    fireEvent.change(field(name, card), { target: { value } });
+
+  it("accepts a typed first name but not a half-typed title", async () => {
+    verifyGuessMock.mockResolvedValue({
+      correct: true,
+      animeMatch: false,
+      characterMatch: true,
+    });
+    render(
+      <CharacterSilhouette
+        payload={payload}
+        mediaId={100}
+        onProgressChange={vi.fn()}
+      />,
+    );
+    type("Character name", 1, "Edward");
+    type("Anime title", 1, "FM");
+    fireEvent.click(screen.getByRole("button", { name: "Check all" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Card 2: Pick a title from the list",
+    );
+    expect(verifyGuessMock).not.toHaveBeenCalled();
+
+    type("Anime title", 1, "");
+    fireEvent.click(screen.getByRole("button", { name: "Check all" }));
+    expect(await screen.findByText("+250")).toBeInTheDocument();
+    expect(verifyGuessMock).toHaveBeenCalledTimes(1);
+    expect(verifyGuessMock).toHaveBeenCalledWith(200, "", undefined, {
+      characterGuess: "Edward",
+      characterId: null,
+      targetCharacterId: 2,
+    });
+  });
+
+  it("gives up with filled cards still counted and blank ones unchecked", async () => {
+    verifyGuessMock.mockResolvedValue({
+      correct: true,
+      animeMatch: true,
+      characterMatch: null,
+    });
+    render(
+      <CharacterSilhouette
+        payload={payload}
+        mediaId={100}
+        onProgressChange={vi.fn()}
+      />,
+    );
+    type("Anime title", 0, "Code Geass");
+    fireEvent.click(screen.getByRole("button", { name: "I don't know" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show the answer" }));
+    expect(await screen.findByText("+250")).toBeInTheDocument();
+    expect(verifyGuessMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps typed cards on this device, never as progress", () => {
+    const progress = vi.fn();
+    const game = (
+      <CharacterSilhouette
+        payload={payload}
+        mediaId={100}
+        onProgressChange={progress}
+      />
+    );
+    const first = render(game);
+    type("Character name", 1, "Edward");
+    first.unmount();
+    render(game);
+    expect(field("Character name", 1)).toHaveValue("Edward");
+    expect(field("Character name", 0)).toHaveValue("");
+    expect(progress).not.toHaveBeenCalled();
   });
 
   it("refuses to check an empty lineup", async () => {

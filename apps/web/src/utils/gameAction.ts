@@ -1,7 +1,11 @@
 export type ProgressForAction = {
   completed?: boolean;
   guesses?: string[];
-  rounds?: Array<{ guesses?: string[]; points?: number }>;
+  rounds?: Array<{
+    guesses?: string[];
+    points?: number;
+    completed?: boolean;
+  }>;
   /** Accepted Anidle guesses; length is the accepted-attempt count. */
   anidleHistory?: unknown[];
   /** Attempt budget recorded by rules-v2 Anidle. Absent for legacy play. */
@@ -52,7 +56,10 @@ export function getGameAction(
   if (getGameOutcome(progress)) return "results";
   const hasGuesses =
     (progress?.guesses?.length ?? 0) > 0 ||
-    (progress?.rounds ?? []).some((round) => (round.guesses?.length ?? 0) > 0);
+    (progress?.rounds ?? []).some(
+      // A round given up on has no guess, but was played.
+      (round) => round.completed || (round.guesses?.length ?? 0) > 0,
+    );
   return hasGuesses ? "resume" : "play";
 }
 
@@ -65,12 +72,7 @@ export function getGameStatusLabel(
 }
 
 export type GameStatus =
-  | "new"
-  | "in-progress"
-  | "solved"
-  | "finished"
-  | "out-of-guesses"
-  | "gave-up";
+  "new" | "in-progress" | "solved" | "finished" | "out-of-guesses" | "gave-up";
 
 /** Navigation/tile status for today's progress in one mode. */
 export function getGameStatus(progress?: ProgressForAction | null): GameStatus {

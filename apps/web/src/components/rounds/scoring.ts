@@ -70,6 +70,21 @@ export function line(
   return { label, guess, answer, verdict, points, max };
 }
 
+/**
+ * A title accepted for the right show, but not typed as the answer itself:
+ * another season, or another of its names.
+ */
+export function isRightShow(entry: ScoreLine): boolean {
+  const normalize = (value: string) =>
+    value.trim().replace(/\s+/g, " ").toLowerCase();
+  return (
+    entry.verdict === "correct" &&
+    /(^| )(title|anime)$/i.test(entry.label) &&
+    Boolean(entry.guess) &&
+    normalize(entry.guess) !== normalize(entry.answer)
+  );
+}
+
 /** Reads a stored outcome back from progress; null when it is not one. */
 export function parseOutcome(value: unknown): RoundOutcome | null {
   if (!value || typeof value !== "object") return null;

@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  createRef,
-  useCallback,
-  useMemo,
-  useState,
-  type FormEvent,
-  type RefObject,
-} from "react";
+import { createRef, useMemo, type RefObject } from "react";
 
 import type { GameProgress } from "../types/progress";
 import type {
@@ -36,13 +29,21 @@ import {
   useReportStake,
 } from "./rounds/RoundUI";
 import {
+  RoundActions,
+  refuseTitles,
+  useRoundSubmission,
+  type SubmitMode,
+} from "./rounds/RoundActions";
+import {
   buildOutcome,
   difficultyLabel,
   line,
   ROUND_POINTS,
   formatPoints,
+  isRightShow,
   type ScoreLine,
 } from "./rounds/scoring";
+import { useRoundDraft } from "./rounds/useRoundDraft";
 import { useRoundGame, type RoundGameState } from "./rounds/useRoundGame";
 
 export const SHARPEN_HINT_COST = 60;
@@ -118,7 +119,7 @@ export default function CharacterSilhouette({
         />
       ) : (
         <CharacterRound
-          key={game.view}
+          key={`${game.puzzleKey}:${game.view}`}
           index={game.view}
           round={rounds[game.view]}
           fallbackMediaId={mediaId}
@@ -153,12 +154,13 @@ function CharacterRound({
 }) {
   const record = game.records[index];
   const entries = round.entries;
-  const stored = record.answers.cards as CardDraft[] | undefined;
-  const [drafts, setDrafts] = useState<CardDraft[]>(() =>
-    entries.map((_, card) => ({
-      name: stored?.[card]?.name ?? "",
-      anime: stored?.[card]?.anime ?? "",
-    })),
+  const {
+    draft: drafts,
+    update: updateDrafts,
+    clear: clearDraft,
+  } = useRoundDraft<CardDraft[]>(
+    `character_silhouette:${game.puzzleKey}:${index}`,
+    entries.map(() => ({ name: "", anime: "" })),
   );
   const nameRefs = useMemo(
     () => entries.map(() => createRef<TitleGuessFieldHandle>()),
@@ -168,8 +170,9 @@ function CharacterRound({
     () => entries.map(() => createRef<TitleGuessFieldHandle>()),
     [entries],
   );
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, notice, setNotice, run } = useRoundSubmission(
+    "Couldn't check your answers. Try again.",
+  );
 
   const hintsByCard = cardHints(record.answers);
   const mode = artModeFor(round.difficulty);
@@ -186,112 +189,110 @@ function CharacterRound({
   );
   const half = Math.floor(perCard / 2);
 
-  const update = (card: number, patch: Partial<CardDraft>) =>
-    setDrafts((prev) =>
-      prev.map((draft, at) => (at === card ? { ...draft, ...patch } : draft)),
+  const update = (card: number, patch: Partial<CardDraft>) => {
+    setNotice(null);
+    updateDrafts((current) =>
+      current.map((draft, at) =>
+        at === card ? { ...draft, ...patch } : draft,
+      ),
     );
-
-  const checkAll = useCallback(
-    async (event?: FormEvent) => {
-      event?.preventDefault();
-      if (busy) return;
-      if (drafts.every((draft) => !draft.name.trim() && !draft.anime.trim())) {
-        setError("Fill in at least one card first.");
-        return;
-      }
-      setBusy(true);
-      setError(null);
-      try {
-        const results = await Promise.all(
-          entries.map(async (entry, card) => {
-            const nameSel = nameRefs[card].current?.submit() ?? null;
-            const animeSel = animeRefs[card].current?.submit() ?? null;
-            const name = (nameSel?.value ?? drafts[card].name).trim();
-            const anime = (animeSel?.value ?? drafts[card].anime).trim();
-            if (!name && !anime) {
-              return { name, anime, nameOk: false, animeOk: false };
-            }
-            const result = await verifyGuess(
-              entry.mediaId ?? fallbackMediaId,
-              anime,
-              animeSel?.suggestionId,
-              {
-                characterGuess: name || null,
-                characterId: nameSel?.suggestionId ?? null,
-                targetCharacterId: entry.character.id,
-              },
-            );
-            return {
-              name,
-              anime,
-              nameOk: Boolean(name) && result.characterMatch === true,
-              animeOk: Boolean(anime) && result.animeMatch,
-            };
-          }),
-        );
-        const lines: ScoreLine[] = [];
-        let hintCost = 0;
-        results.forEach((result, card) => {
-          const entry = entries[card];
-          const cardLines = [
-            line(
-              `#${card + 1} Character`,
-              result.name,
-              entry.characterAnswer,
-              result.nameOk ? "correct" : "wrong",
-              half,
-            ),
-            line(
-              `#${card + 1} Anime`,
-              result.anime,
-              entry.animeAnswer,
-              result.animeOk ? "correct" : "wrong",
-              perCard - half,
-            ),
-          ];
-          lines.push(...cardLines);
-          // A card's sharpen hints only cost what that card earned.
-          const earned = cardLines.reduce((sum, item) => sum + item.points, 0);
-          hintCost += Math.min(
-            earned,
-            (hintsByCard[card] ?? 0) * SHARPEN_HINT_COST,
-          );
-        });
-        game.submitRound(index, {
-          answers: {
-            ...record.answers,
-            cards: results.map(({ name, anime }) => ({ name, anime })),
-          },
-          guesses: results.flatMap(({ name, anime }) =>
-            [name, anime].filter(Boolean),
-          ),
-          outcome: buildOutcome(lines, hintCost, perCard * entries.length),
-        });
-      } catch (caught) {
-        setError(
-          caught instanceof Error
-            ? caught.message
-            : "Couldn't check your answers. Try again.",
-        );
-      } finally {
-        setBusy(false);
-      }
-    },
-    [
-      animeRefs,
-      busy,
-      drafts,
-      entries,
-      fallbackMediaId,
-      game,
-      half,
-      hintsByCard,
-      index,
-      nameRefs,
-      perCard,
-      record.answers,
-    ],
+  };
+  const hasAnswer = drafts.some(
+    (draft) => draft.name.trim() || draft.anime.trim(),
   );
+
+  const checkAll = (mode: SubmitMode) => {
+    if (!hasAnswer && mode !== "give-up") {
+      setNotice({
+        text: 'Fill in at least one card first, or press "I don\'t know".',
+      });
+      return;
+    }
+    // Names may stay as typed: a first or last name is enough.
+    const names = nameRefs.map((ref) => ref.current?.submit() ?? null);
+    const animes = animeRefs.map((ref) => ref.current?.submit() ?? null);
+    const refusal = refuseTitles(animes, mode);
+    if (refusal) {
+      const card = animes.findIndex((selection) =>
+        refuseTitles([selection], mode),
+      );
+      setNotice(
+        refusal.allowTyped
+          ? refusal
+          : { text: `Card ${card + 1}: Pick a title from the list.` },
+      );
+      if (!refusal.allowTyped) animeRefs[card].current?.focus();
+      return;
+    }
+    void run(async () => {
+      const results = await Promise.all(
+        entries.map(async (entry, card) => {
+          const nameSel = names[card];
+          const animeSel = animes[card];
+          const name = (nameSel?.value ?? drafts[card].name).trim();
+          const anime = (animeSel?.value ?? drafts[card].anime).trim();
+          if (!name && !anime) {
+            return { name, anime, nameOk: false, animeOk: false };
+          }
+          const result = await verifyGuess(
+            entry.mediaId ?? fallbackMediaId,
+            anime,
+            animeSel?.suggestionId,
+            {
+              characterGuess: name || null,
+              characterId: nameSel?.suggestionId ?? null,
+              targetCharacterId: entry.character.id,
+            },
+          );
+          return {
+            name,
+            anime,
+            nameOk: Boolean(name) && result.characterMatch === true,
+            animeOk: Boolean(anime) && result.animeMatch,
+          };
+        }),
+      );
+      const lines: ScoreLine[] = [];
+      let hintCost = 0;
+      results.forEach((result, card) => {
+        const entry = entries[card];
+        const cardLines = [
+          line(
+            `#${card + 1} Character`,
+            result.name,
+            entry.characterAnswer,
+            result.nameOk ? "correct" : "wrong",
+            half,
+          ),
+          line(
+            `#${card + 1} Anime`,
+            result.anime,
+            entry.animeAnswer,
+            result.animeOk ? "correct" : "wrong",
+            perCard - half,
+          ),
+        ];
+        lines.push(...cardLines);
+        // A card's sharpen hints only cost what that card earned.
+        const earned = cardLines.reduce((sum, item) => sum + item.points, 0);
+        hintCost += Math.min(
+          earned,
+          (hintsByCard[card] ?? 0) * SHARPEN_HINT_COST,
+        );
+      });
+      game.submitRound(index, {
+        answers: {
+          ...record.answers,
+          cards: results.map(({ name, anime }) => ({ name, anime })),
+        },
+        guesses: results.flatMap(({ name, anime }) =>
+          [name, anime].filter(Boolean),
+        ),
+        outcome: buildOutcome(lines, hintCost, perCard * entries.length),
+      });
+      clearDraft();
+    });
+  };
 
   if (record.submitted && record.outcome) {
     const lines = record.outcome.lines;
@@ -304,7 +305,7 @@ function CharacterRound({
         onNext={game.advance}
         nextLabel={isLast ? "See final score" : "Next round"}
         media={
-          <ul className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {entries.map((entry, card) => (
               <RevealedCard
                 key={entry.character.id}
@@ -322,15 +323,20 @@ function CharacterRound({
   }
 
   return (
-    <form onSubmit={checkAll} className="space-y-5">
+    <form
+      // Only the buttons send a round in; Enter in a field never does.
+      onSubmit={(event) => event.preventDefault()}
+      className="space-y-5"
+    >
       <p className="text-sm text-muted">
         <span className="font-semibold text-paper">
           {ART_MODE_LABELS[mode]}
         </span>{" "}
         · Name each character and their anime, then check them all at once. Each
-        card is worth {perCard} (half name, half anime).
+        card is worth {perCard} (half name, half anime). A first or last name is
+        enough, and any season of the show counts.
       </p>
-      <ul className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         {entries.map((entry, card) => {
           const sharpened = Math.min(ART_LEVELS - 1, hintsByCard[card] ?? 0);
           return (
@@ -338,29 +344,32 @@ function CharacterRound({
               key={entry.character.id}
               className="space-y-3 rounded-lg border border-line-strong bg-panel p-3"
             >
-              <div className="relative overflow-hidden rounded-md border border-line">
-                <CharacterArt
-                  src={entry.character.image}
-                  mode={mode}
-                  level={sharpened}
-                  seed={entry.character.id}
-                  label={`Character ${card + 1}, obscured (${ART_MODE_LABELS[mode].toLowerCase()})`}
+              {/* Phones: small art beside the clue, fields at full width. */}
+              <div className="flex items-start gap-3 sm:block sm:space-y-3">
+                <div className="relative w-32 shrink-0 overflow-hidden rounded-md border border-line sm:w-full">
+                  <CharacterArt
+                    src={entry.character.image}
+                    mode={mode}
+                    level={sharpened}
+                    seed={entry.character.id}
+                    label={`Character ${card + 1}, obscured (${ART_MODE_LABELS[mode].toLowerCase()})`}
+                  />
+                  <span className="absolute left-2 top-2 rounded bg-ink px-2 py-0.5 text-xs font-bold text-paper">
+                    #{card + 1}
+                  </span>
+                </div>
+                <HintButton
+                  label="Buy a clearer view"
+                  cost={SHARPEN_HINT_COST}
+                  disabled={sharpened >= ART_LEVELS - 1}
+                  used="Clearest"
+                  onClick={() =>
+                    game.takeHint(index, {
+                      cardHints: { ...hintsByCard, [card]: sharpened + 1 },
+                    })
+                  }
                 />
-                <span className="absolute left-2 top-2 rounded bg-ink px-2 py-0.5 text-xs font-bold text-paper">
-                  #{card + 1}
-                </span>
               </div>
-              <HintButton
-                label="Buy a clearer view"
-                cost={SHARPEN_HINT_COST}
-                disabled={sharpened >= ART_LEVELS - 1}
-                used="Clearest"
-                onClick={() =>
-                  game.takeHint(index, {
-                    cardHints: { ...hintsByCard, [card]: sharpened + 1 },
-                  })
-                }
-              />
               <CardField
                 id={`character-${index}-${card}-name`}
                 label="Character name"
@@ -383,21 +392,13 @@ function CharacterRound({
           );
         })}
       </ul>
-      {error ? (
-        <p
-          role="alert"
-          className="rounded-md border border-danger bg-danger-soft px-3 py-2 text-sm text-danger-ink"
-        >
-          {error}
-        </p>
-      ) : null}
-      <button
-        type="submit"
-        disabled={busy}
-        className="button button-primary w-full sm:w-auto disabled:opacity-60"
-      >
-        {busy ? "Checking…" : "Check all"}
-      </button>
+      <RoundActions
+        busy={busy}
+        notice={notice}
+        onSubmit={checkAll}
+        submitLabel="Check all"
+        hasAnswer={hasAnswer}
+      />
     </form>
   );
 }
@@ -430,8 +431,8 @@ function CardField({
         source={source}
         value={value}
         onValueChange={onChange}
-        // Enter in a card field moves on instead of checking every card.
         onSubmit={() => undefined}
+        submitOnEnter={false}
         disabled={disabled}
         placeholder={label}
         ariaLabel={label}
@@ -445,20 +446,34 @@ function CardField({
 function AnswerRow({ label, line }: { label: string; line?: ScoreLine }) {
   if (!line) return null;
   const verdict = VERDICT[line.verdict];
+  const rightShow = isRightShow(line);
   return (
     <div className="space-y-0.5">
-      <dt className="flex items-baseline justify-between gap-2 text-[0.65rem] font-bold uppercase tracking-wide text-muted">
+      <dt className="flex flex-wrap items-baseline justify-between gap-2 text-[0.65rem] font-bold uppercase tracking-wide text-muted">
         {label}
         <span className="tabular-nums normal-case tracking-normal">
           {formatPoints(line.points)} / {formatPoints(line.max)}
         </span>
       </dt>
-      <dd className="text-sm">
+      <dd className="break-words text-sm">
         <span className={`mr-1 font-bold ${verdict.tone}`} aria-hidden>
           {verdict.icon}
         </span>
-        <span className="sr-only">{verdict.text}: </span>
-        {line.verdict === "correct" ? (
+        <span className="sr-only">
+          {rightShow ? "Right show" : verdict.text}:{" "}
+        </span>
+        {rightShow ? (
+          <>
+            <span className="text-paper">{line.guess}</span>
+            <span aria-hidden className="block text-xs text-muted">
+              Right show
+            </span>
+            <span className="block font-semibold text-paper">
+              <span className="sr-only">Answer: </span>
+              {line.answer}
+            </span>
+          </>
+        ) : line.verdict === "correct" ? (
           <span className="font-semibold text-paper">{line.answer}</span>
         ) : (
           <>
@@ -502,8 +517,10 @@ function RevealedCard({
         ? "border-close"
         : "border-line";
   return (
-    <li className={`space-y-3 rounded-lg border-2 bg-ink p-3 ${tone}`}>
-      <div className="relative">
+    <li
+      className={`flex items-start gap-3 rounded-lg border-2 bg-ink p-3 sm:block sm:space-y-3 ${tone}`}
+    >
+      <div className="relative w-24 shrink-0 sm:w-full">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={entry.character.image}
@@ -514,21 +531,23 @@ function RevealedCard({
           #{number}
         </span>
       </div>
-      <dl className="space-y-2">
-        <AnswerRow label="Character" line={name} />
-        <AnswerRow label="Anime" line={anime} />
-      </dl>
-      {sharpened > 0 ? (
-        <p className="text-xs text-muted">
-          Sharpened {sharpened}×: −
-          {formatPoints(
-            Math.min(
-              (name?.points ?? 0) + (anime?.points ?? 0),
-              sharpened * SHARPEN_HINT_COST,
-            ),
-          )}
-        </p>
-      ) : null}
+      <div className="min-w-0 flex-1 space-y-3">
+        <dl className="space-y-2">
+          <AnswerRow label="Character" line={name} />
+          <AnswerRow label="Anime" line={anime} />
+        </dl>
+        {sharpened > 0 ? (
+          <p className="text-xs text-muted">
+            Sharpened {sharpened}×: −
+            {formatPoints(
+              Math.min(
+                (name?.points ?? 0) + (anime?.points ?? 0),
+                sharpened * SHARPEN_HINT_COST,
+              ),
+            )}
+          </p>
+        ) : null}
+      </div>
     </li>
   );
 }

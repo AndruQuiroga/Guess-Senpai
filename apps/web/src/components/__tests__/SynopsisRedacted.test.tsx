@@ -8,8 +8,22 @@ import type {
   RedactedSynopsisRound,
 } from "../../types/puzzles";
 
+// What the title list shows; tests can swap it or take search offline.
+const search = vi.hoisted(() => ({
+  suggestions: [
+    { id: 1, title: "Fullmetal Alchemist" },
+    { id: 20, title: "Naruto" },
+  ],
+  error: null as string | null,
+}));
 vi.mock("../../hooks/useTitleSuggestions", () => ({
-  useTitleSuggestions: () => ({ suggestions: [], loading: false, error: null }),
+  useTitleSuggestions: () => ({
+    suggestions: search.error ? [] : search.suggestions,
+    loading: false,
+    error: search.error,
+    pending: false,
+    searchNow: () => undefined,
+  }),
 }));
 
 const verifyGuessMock = vi.hoisted(() => vi.fn());
@@ -63,7 +77,11 @@ describe("SynopsisRedacted rounds", () => {
   beforeEach(() => {
     verifyGuessMock.mockResolvedValue({ correct: true, animeMatch: true });
   });
-  afterEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    search.error = null;
+  });
 
   it("plays three rounds, revealing words for a cost", async () => {
     const progress = vi.fn();
@@ -108,11 +126,7 @@ describe("SynopsisRedacted rounds", () => {
     fireEvent.click(screen.getByRole("button", { name: "Lock in answer" }));
 
     expect(await screen.findByText("+850")).toBeInTheDocument();
-    expect(verifyGuessMock).toHaveBeenCalledWith(
-      1,
-      "Fullmetal Alchemist",
-      undefined,
-    );
+    expect(verifyGuessMock).toHaveBeenCalledWith(1, "Fullmetal Alchemist", 1);
     const last = progress.mock.calls.at(-1)?.[0] as GameProgress;
     expect(last.rounds?.[0]).toMatchObject({
       completed: true,
@@ -160,6 +174,20 @@ describe("SynopsisRedacted rounds", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Type an anime title first",
     );
+    expect(verifyGuessMock).not.toHaveBeenCalled();
+  });
+
+  it("gives up a blank round without checking an empty guess", async () => {
+    render(
+      <SynopsisRedacted
+        payload={{ ...base, rounds: [synopsisRound(1, 1, "X")] }}
+        mediaId={1}
+        onProgressChange={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "I don't know" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show the answer" }));
+    expect(await screen.findByText("+0")).toBeInTheDocument();
     expect(verifyGuessMock).not.toHaveBeenCalled();
   });
 

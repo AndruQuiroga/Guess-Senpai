@@ -14,6 +14,7 @@ import NextPuzzleButton from "../NextPuzzleButton";
 import type { RoundRecord } from "./useRoundGame";
 import {
   formatPoints,
+  isRightShow,
   ROUND_POINTS,
   type RoundOutcome,
   type ScoreLine,
@@ -329,6 +330,7 @@ function ScoreTable({ outcome }: { outcome: RoundOutcome }) {
       <tbody>
         {outcome.lines.map((entry, index) => {
           const verdict = VERDICT[entry.verdict];
+          const rightShow = isRightShow(entry);
           return (
             <tr
               key={`${entry.label}-${index}`}
@@ -344,10 +346,21 @@ function ScoreTable({ outcome }: { outcome: RoundOutcome }) {
                 >
                   {verdict.icon}
                 </span>
-                <span className="sr-only">{verdict.text}: </span>
-                <span className={entry.guess ? "text-paper" : "text-muted"}>
+                <span className="sr-only">
+                  {rightShow ? "Right show" : verdict.text}:{" "}
+                </span>
+                <span
+                  className={`break-words ${
+                    entry.guess ? "text-paper" : "text-muted"
+                  }`}
+                >
                   {entry.guess || "No answer"}
                 </span>
+                {rightShow ? (
+                  <span aria-hidden className="block text-xs text-muted">
+                    Right show
+                  </span>
+                ) : null}
               </td>
               <td className="py-2 pr-3 text-paper">{entry.answer}</td>
               <td className="py-2 text-right tabular-nums text-paper">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import type { GameProgress } from "../types/progress";
 import type {
@@ -21,11 +21,18 @@ import {
   RoundTabs,
 } from "./rounds/RoundUI";
 import {
+  RoundActions,
+  refuseTitles,
+  useRoundSubmission,
+  type SubmitMode,
+} from "./rounds/RoundActions";
+import {
   buildOutcome,
   difficultyLabel,
   line,
   ROUND_POINTS,
 } from "./rounds/scoring";
+import { useRoundDraft } from "./rounds/useRoundDraft";
 import { useRoundGame, type RoundGameState } from "./rounds/useRoundGame";
 
 export const REVEAL_HINT_COST = 150;
@@ -186,7 +193,7 @@ export default function SynopsisRedacted({
         />
       ) : (
         <SynopsisRound
-          key={game.view}
+          key={`${game.puzzleKey}:${game.view}`}
           index={game.view}
           round={rounds[game.view]}
           label={`Round ${game.view + 1} · ${tabs[game.view].label}`}
@@ -213,59 +220,61 @@ function SynopsisRound({
 }) {
   const record = game.records[index];
   const fieldRef = useRef<TitleGuessFieldHandle | null>(null);
-  const [title, setTitle] = useState(String(record.answers.title ?? ""));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    draft,
+    update,
+    clear: clearDraft,
+  } = useRoundDraft(`redacted_synopsis:${game.puzzleKey}:${index}`, {
+    title: "",
+  });
+  const { title } = draft;
+  const { busy, notice, setNotice, run } = useRoundSubmission(
+    "Couldn't check your answer. Try again.",
+  );
   const hints = Math.min(record.hints, MAX_REVEAL_HINTS);
   const revealed = useMemo(() => revealedIndices(round, hints), [hints, round]);
   const hintCost = hints * REVEAL_HINT_COST;
 
-  const submit = useCallback(
-    async (event?: FormEvent) => {
-      event?.preventDefault();
-      if (busy) return;
-      const selection = fieldRef.current?.submit() ?? null;
-      const guess = (selection?.value ?? title).trim();
-      if (!guess) {
-        // One answer per round: never spend it on an accidental blank.
-        setError("Type an anime title first.");
-        return;
-      }
-      setBusy(true);
-      setError(null);
-      try {
-        const correct = guess
-          ? (await verifyGuess(round.mediaId, guess, selection?.suggestionId))
-              .animeMatch
-          : false;
-        game.submitRound(index, {
-          answers: { title: guess },
-          guesses: guess ? [guess] : [],
-          outcome: buildOutcome(
-            [
-              line(
-                "Title",
-                guess,
-                round.answer,
-                correct ? "correct" : "wrong",
-                ROUND_POINTS,
-              ),
-            ],
-            hintCost,
-          ),
-        });
-      } catch (caught) {
-        setError(
-          caught instanceof Error
-            ? caught.message
-            : "Couldn't check your answer. Try again.",
-        );
-      } finally {
-        setBusy(false);
-      }
-    },
-    [busy, game, hintCost, index, round, title],
-  );
+  const submit = (mode: SubmitMode) => {
+    const selection = fieldRef.current?.submit() ?? null;
+    const guess = (selection?.value ?? title).trim();
+    if (!guess && mode !== "give-up") {
+      // One answer per round: never spend it on an accidental blank.
+      setNotice({
+        text: 'Type an anime title first, or press "I don\'t know".',
+      });
+      return;
+    }
+    const refusal = refuseTitles([selection], mode);
+    if (refusal) {
+      setNotice(refusal);
+      if (!refusal.allowTyped) fieldRef.current?.focus();
+      return;
+    }
+    void run(async () => {
+      const correct = guess
+        ? (await verifyGuess(round.mediaId, guess, selection?.suggestionId))
+            .animeMatch
+        : false;
+      game.submitRound(index, {
+        answers: { title: guess },
+        guesses: guess ? [guess] : [],
+        outcome: buildOutcome(
+          [
+            line(
+              "Title",
+              guess,
+              round.answer,
+              correct ? "correct" : "wrong",
+              ROUND_POINTS,
+            ),
+          ],
+          hintCost,
+        ),
+      });
+      clearDraft();
+    });
+  };
 
   if (record.submitted && record.outcome) {
     return (
@@ -298,7 +307,11 @@ function SynopsisRound({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-5">
+    <form
+      // Only the buttons send a round in; Enter in a field never does.
+      onSubmit={(event) => event.preventDefault()}
+      className="space-y-5"
+    >
       <div className="rounded-lg border border-line-strong bg-panel p-4 sm:p-5">
         <SynopsisText round={round} revealed={revealed} />
       </div>
@@ -326,37 +339,30 @@ function SynopsisRound({
         >
           Which anime is this?
         </label>
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <TitleGuessField
-            ref={fieldRef}
-            id={`synopsis-title-${index}`}
-            className="w-full"
-            value={title}
-            onValueChange={setTitle}
-            onSubmit={() => void submit()}
-            disabled={busy}
-            placeholder="Type an anime title…"
-            ariaLabel="Synopsis anime title"
-            suggestionsLabel="Synopsis title suggestions"
-          />
-          <button
-            type="submit"
-            disabled={busy}
-            className="button button-primary shrink-0 disabled:opacity-60"
-          >
-            {busy ? "Checking…" : "Lock in answer"}
-          </button>
-        </div>
-        <p className="text-sm text-muted">One answer per round.</p>
+        <TitleGuessField
+          ref={fieldRef}
+          id={`synopsis-title-${index}`}
+          className="w-full"
+          value={title}
+          onValueChange={(next) => {
+            setNotice(null);
+            update(() => ({ title: next }));
+          }}
+          onSubmit={() => undefined}
+          submitOnEnter={false}
+          disabled={busy}
+          placeholder="Type an anime title…"
+          ariaLabel="Synopsis anime title"
+          suggestionsLabel="Synopsis title suggestions"
+        />
       </div>
-      {error ? (
-        <p
-          role="alert"
-          className="rounded-md border border-danger bg-danger-soft px-3 py-2 text-sm text-danger-ink"
-        >
-          {error}
-        </p>
-      ) : null}
+      <RoundActions
+        busy={busy}
+        notice={notice}
+        onSubmit={submit}
+        hasAnswer={Boolean(title.trim())}
+        note="One answer per round. Any season of the show counts."
+      />
     </form>
   );
 }

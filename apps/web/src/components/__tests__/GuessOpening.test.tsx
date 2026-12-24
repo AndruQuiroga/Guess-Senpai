@@ -6,8 +6,19 @@ import { clipWindow } from "../games/OpeningPlayer";
 import type { GameProgress } from "../../types/progress";
 import type { GuessOpeningRound } from "../../types/puzzles";
 
+// What the title list shows; tests can swap it or take search offline.
+const search = vi.hoisted(() => ({
+  suggestions: [{ id: 1, title: "First" }],
+  error: null as string | null,
+}));
 vi.mock("../../hooks/useTitleSuggestions", () => ({
-  useTitleSuggestions: () => ({ suggestions: [], loading: false, error: null }),
+  useTitleSuggestions: () => ({
+    suggestions: search.error ? [] : search.suggestions,
+    loading: false,
+    error: search.error,
+    pending: false,
+    searchNow: () => undefined,
+  }),
 }));
 
 const verifyGuessMock = vi.hoisted(() => vi.fn());
@@ -62,7 +73,11 @@ describe("GuessOpening rounds", () => {
   beforeEach(() => {
     verifyGuessMock.mockResolvedValue({ correct: true, animeMatch: true });
   });
-  afterEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    search.error = null;
+  });
 
   it("plays audio only, with no native controls, until the video clue is taken", () => {
     const progress = vi.fn();
@@ -115,6 +130,15 @@ describe("GuessOpening rounds", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Next round/ }));
     expect(mediaSrc()).toBe("https://v.example/2.webm");
+  });
+
+  it("gives up a blank round without checking an empty guess", async () => {
+    render(<GuessOpening payload={rounds} onProgressChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /buy genres/i }));
+    fireEvent.click(screen.getByRole("button", { name: "I don't know" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show the answer" }));
+    expect(await screen.findByText("+0")).toBeInTheDocument();
+    expect(verifyGuessMock).not.toHaveBeenCalled();
   });
 
   it("defaults the window for older clips without one", () => {
